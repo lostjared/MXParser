@@ -21,9 +21,9 @@ int main(int argc, char **argv) {
     try {
         mx::SymbolTable table;
         mx::Scanner scanner(file);
-        mx::Token token;
-        mx::TOKEN_TYPE token_type;
-        while ((token_type = scanner.lex(token)) != mx::TOKEN_TYPE::TOKEN_NULL) {
+        for (const auto &[token_type, token] : scanner.lex()) {
+            if (token_type == mx::TOKEN_TYPE::TOKEN_NULL)
+                break;
             std::string id_token = token.get_token();
             std::cout << "[" << token.get_line() << "] -> " << token << " ";
             if (token_type == mx::TOKEN_TYPE::IDENTIFIER) {

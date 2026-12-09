@@ -265,11 +265,12 @@ namespace mx {
         if (!file)
             throw std::runtime_error("cannot open import declarations: " + declarations_path);
         Scanner scanner(file);
-        Token token;
         std::string source;
         size_t count = 0;
         bool declaration = false;
-        for (auto kind = scanner.lex(token); kind != TOKEN_TYPE::TOKEN_NULL; kind = scanner.lex(token)) {
+        for (const auto &[kind, token] : scanner.lex()) {
+            if (kind == TOKEN_TYPE::TOKEN_NULL)
+                break;
             if (kind == TOKEN_TYPE::TOKEN_ERROR)
                 throw ParserException("invalid import token", SourceLocation::from_token(token));
             auto word = token.get_token();

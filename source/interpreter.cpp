@@ -494,11 +494,13 @@ namespace mx {
             auto ref = allocate(type, true, true);
             std::istringstream input(node.value.get_token());
             Scanner scanner(input);
-            Token token;
             size_t offset = 0;
-            while (scanner.lex(token) != TOKEN_TYPE::TOKEN_NULL)
+            for (const auto &[kind, token] : scanner.lex()) {
+                if (kind == TOKEN_TYPE::TOKEN_NULL)
+                    break;
                 for (auto unit : decode(token.get_token()))
                     store(array_element(ref, offset++), integer(unit, Type::scalar_type(S::Char)), true);
+            }
             strings[&node] = ref;
             return ref;
         }
@@ -1304,19 +1306,16 @@ namespace mx {
             auto text = input.substr(0, end + 1);
             std::istringstream probe(text);
             Scanner scanner(probe);
-            Token token;
-            auto token_type = scanner.lex(token);
-            if (token_type == TOKEN_TYPE::TOKEN_NULL)
-                return {};
-            if (token_type == TOKEN_TYPE::TOKEN_ERROR)
-                throw ParserException("Expected valid interactive input", SourceLocation::from_token(token));
-            const auto first_name = token.get_token();
-            auto last_token = first_name;
-            bool empty_statements = first_name == ";";
-            while ((token_type = scanner.lex(token)) != TOKEN_TYPE::TOKEN_NULL) {
+            std::string first_name, last_token;
+            bool empty_statements = true;
+            for (const auto &[token_type, token] : scanner.lex()) {
+                if (token_type == TOKEN_TYPE::TOKEN_NULL)
+                    break;
                 if (token_type == TOKEN_TYPE::TOKEN_ERROR)
                     throw ParserException("Expected valid interactive input", SourceLocation::from_token(token));
                 last_token = token.get_token();
+                if (first_name.empty())
+                    first_name = last_token;
                 empty_statements &= last_token == ";";
             }
             if (empty_statements)

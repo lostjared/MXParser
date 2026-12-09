@@ -90,9 +90,9 @@ namespace mx {
         loop_depth = 0;
         switch_depth = 0;
         try {
-            Token token;
-            TOKEN_TYPE token_type;
-            while ((token_type = scanner.lex(token)) != mx::TOKEN_TYPE::TOKEN_NULL) {
+            for (const auto &[token_type, token] : scanner.lex()) {
+                if (token_type == mx::TOKEN_TYPE::TOKEN_NULL)
+                    break;
                 if (token_type == mx::TOKEN_TYPE::TOKEN_ERROR) {
                     scan_failure.emplace("Expected a valid token", SourceLocation::from_token(token));
                     std::cerr << scan_failure->what() << "\n";
@@ -102,15 +102,13 @@ namespace mx {
                     scan_failure.emplace("Unsupported feature: preprocessor directives", SourceLocation::from_token(token));
                     return false;
                 }
-                if (token.get_token() == "<:")
-                    token.set_token("[", TOKEN_TYPE::OPERATOR, CHAR_TYPE::CHAR_LBRACKET);
-                else if (token.get_token() == ":>")
-                    token.set_token("]", TOKEN_TYPE::OPERATOR, CHAR_TYPE::CHAR_RBRACKET);
                 tokens.push_back(token);
+                if (token.get_token() == "<:")
+                    tokens.back().set_token("[", TOKEN_TYPE::OPERATOR, CHAR_TYPE::CHAR_LBRACKET);
+                else if (token.get_token() == ":>")
+                    tokens.back().set_token("]", TOKEN_TYPE::OPERATOR, CHAR_TYPE::CHAR_RBRACKET);
             }
-            if (token.get_line() == 0)
-                token.set_line(scanner.get_line());
-            tokens.push_back(token);
+            tokens.emplace_back().set_line(scanner.get_line());
         } catch (const mx::ScannerError &e) {
             scan_failure.emplace(std::string("Expected valid lexical input: ") + e.what(), SourceLocation{scanner.get_line(), "invalid lexical input"});
             std::cerr << scan_failure->what() << "\n";

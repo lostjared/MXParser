@@ -7,8 +7,8 @@ behavior, examples, and limitations.
 
 ## Requirements
 
-- A C++23 compiler
-- Installed MXLex and Argz libraries/headers
+- A C++23 toolchain with standard library support for `std::generator` (`<generator>`)
+- Installed MXLex libraries and headers with coroutine-based `Scanner::lex()`, and Argz
 - Pcons through [uv](https://docs.astral.sh/uv/), or CMake 3.10+
 - GNU Readline development headers/library on Unix-like systems (`readline-devel`
   or `libreadline-dev`); Windows uses its native console API and needs no Readline

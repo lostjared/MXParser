@@ -656,10 +656,11 @@ namespace mx {
                     require(text.starts_with("\""), where, "Unsupported feature: wide string literals");
                     std::istringstream input(text);
                     Scanner scanner(input);
-                    Token token;
                     size_t length = 1;
-                    while (scanner.lex(token) != TOKEN_TYPE::TOKEN_NULL) {
-                        require(token.get_type() == TOKEN_TYPE::STRING_VALUE && token.get_token().starts_with("\""), where, "Unsupported feature: wide string literals");
+                    for (const auto &[kind, token] : scanner.lex()) {
+                        if (kind == TOKEN_TYPE::TOKEN_NULL)
+                            break;
+                        require(kind == TOKEN_TYPE::STRING_VALUE && token.get_token().starts_with("\""), where, "Unsupported feature: wide string literals");
                         length += literal_units(token.get_token(), where).size();
                     }
                     result.type = Type::array(Type::scalar_type(S::Char), length);
