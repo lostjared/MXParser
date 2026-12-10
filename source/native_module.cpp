@@ -268,8 +268,9 @@ namespace mx {
         std::string source;
         size_t count = 0;
         bool declaration = false;
-        for (const auto &[kind, token] : scanner.lex()) {
-            if (kind == TOKEN_TYPE::TOKEN_NULL)
+        for (const auto &token : scanner.lex()) {
+            mx::TOKEN_TYPE kind = token.get_type();
+	    if (kind == TOKEN_TYPE::TOKEN_NULL)
                 break;
             if (kind == TOKEN_TYPE::TOKEN_ERROR)
                 throw ParserException("invalid import token", SourceLocation::from_token(token));

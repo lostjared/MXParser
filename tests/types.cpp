@@ -299,7 +299,8 @@ namespace {
                 check(false, "Missing lexer keyword: " + keyword);
                 return;
             }
-            const auto &[kind, token] = *it;
+            const auto token = *it;
+	    mx::TOKEN_TYPE kind = token.get_type();
             check(kind == mx::TOKEN_TYPE::IDENTIFIER && token.get_token() == keyword, "Lexer keyword coverage: " + keyword);
             check(token.get_line() == 1, "Lexer keyword line: " + keyword);
             check(token.get_column() == column, "Lexer keyword column: " + keyword);
@@ -312,14 +313,15 @@ namespace {
                 check(false, "Missing lexer symbol: " + symbol);
                 return;
             }
-            const auto &[kind, token] = *it;
+            const auto &token = *it;
+	    mx::TOKEN_TYPE kind = token.get_type();
             check(kind != mx::TOKEN_TYPE::TOKEN_ERROR && kind != mx::TOKEN_TYPE::TOKEN_NULL && token.get_token() == symbol, "Lexer symbol coverage: " + symbol);
             check(token.get_line() == 2, "Lexer symbol line: " + symbol);
             check(token.get_column() == column, "Lexer symbol column: " + symbol);
             column += symbol.size() + 1;
             ++it;
         }
-        check(it != stream.end() && (*it).first == mx::TOKEN_TYPE::TOKEN_NULL, "Lexer comment and EOF coverage");
+        check(it != stream.end() && (*it).get_type() == mx::TOKEN_TYPE::TOKEN_NULL, "Lexer comment and EOF coverage");
         if (it != stream.end())
             check(++it == stream.end(), "Lexer generator ends after EOF");
     }

@@ -495,7 +495,8 @@ namespace mx {
             std::istringstream input(node.value.get_token());
             Scanner scanner(input);
             size_t offset = 0;
-            for (const auto &[kind, token] : scanner.lex()) {
+            for (const auto &token : scanner.lex()) {
+		mx::TOKEN_TYPE kind = token.get_type();
                 if (kind == TOKEN_TYPE::TOKEN_NULL)
                     break;
                 for (auto unit : decode(token.get_token()))
@@ -1308,8 +1309,9 @@ namespace mx {
             Scanner scanner(probe);
             std::string first_name, last_token;
             bool empty_statements = true;
-            for (const auto &[token_type, token] : scanner.lex()) {
-                if (token_type == TOKEN_TYPE::TOKEN_NULL)
+            for (const auto &token : scanner.lex()) {
+	        mx::TOKEN_TYPE token_type = token.get_type();
+		if (token_type == TOKEN_TYPE::TOKEN_NULL)
                     break;
                 if (token_type == TOKEN_TYPE::TOKEN_ERROR)
                     throw ParserException("Expected valid interactive input", SourceLocation::from_token(token));

@@ -90,7 +90,8 @@ namespace mx {
         loop_depth = 0;
         switch_depth = 0;
         try {
-            for (const auto &[token_type, token] : scanner.lex()) {
+            for (const auto &token : scanner.lex()) {
+		mx::TOKEN_TYPE token_type = token.get_type();
                 if (token_type == mx::TOKEN_TYPE::TOKEN_NULL)
                     break;
                 if (token_type == mx::TOKEN_TYPE::TOKEN_ERROR) {
