@@ -75,6 +75,22 @@ mxparser_warnings(test-parser)
 
 add_executable(parser-test parser-test.cpp)
 add_executable(ls-c examples/expr.cpp examples/repl.cpp)
+if(WIN32)
+    set(cstd_library_dir "${CMAKE_INSTALL_FULL_BINDIR}")
+else()
+    set(cstd_library_dir "${CMAKE_INSTALL_FULL_LIBDIR}")
+endif()
+file(RELATIVE_PATH cstd_imports_path "${cstd_library_dir}" "${CMAKE_INSTALL_FULL_DATADIR}/ls-c/cstd.ls-h")
+file(RELATIVE_PATH cstd_library_path "${CMAKE_INSTALL_FULL_BINDIR}" "${cstd_library_dir}")
+target_compile_definitions(ls-c PRIVATE
+    "LS_C_INSTALLED_CSTD_IMPORTS=\"${cstd_imports_path}\""
+    "LS_C_INSTALLED_CSTD_LIBDIR=\"${cstd_library_path}\"")
+if(WITH_NATIVE_MODULES)
+    add_custom_target(cstd-imports
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/modules/cstd/cstd.ls-h" "$<TARGET_FILE_DIR:cstd>/cstd.ls-h"
+        DEPENDS cstd VERBATIM)
+    add_dependencies(ls-c cstd-imports)
+endif()
 add_executable(native-example examples/native.cpp)
 target_link_libraries(native-example PRIVATE mxparser MXLex::mxlex)
 mxparser_warnings(native-example)
@@ -120,6 +136,7 @@ install(TARGETS mxparser
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
+install(TARGETS ls-c RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 install(DIRECTORY MXParser/
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/MXParser
@@ -205,11 +222,14 @@ if(BUILD_TESTING)
         file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/cstd-tests-data")
         add_test(NAME cstd-cli COMMAND ls-c
             --print-result "${CMAKE_CURRENT_SOURCE_DIR}/tests/cstd.c"
-            --module $<TARGET_FILE:cstd>
-            --imports "${CMAKE_CURRENT_SOURCE_DIR}/modules/cstd/cstd.ls-h")
+            --module $<TARGET_FILE:cstd>)
         set_tests_properties(cstd-cli PROPERTIES
             WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/cstd-tests-data"
             PASS_REGULAR_EXPRESSION "Result: 42")
+        add_test(NAME cstd-eval COMMAND ls-c -e "cstd_sqrt(81.0)" --module cstd)
+        set_tests_properties(cstd-eval PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/cstd-tests-data"
+            PASS_REGULAR_EXPRESSION "9")
     endif()
     add_executable(native-tests tests/native.cpp)
     target_link_libraries(native-tests PRIVATE mxparser MXLex::mxlex)

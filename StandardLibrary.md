@@ -4,19 +4,21 @@
 
 ## Load the module
 
-From the repository root, build with native imports enabled and start the REPL with the shared library and [its import declarations](modules/cstd/cstd.ls-h).
+From the repository root, build with native imports enabled. `--module cstd`
+finds the shared library and [its import declarations](modules/cstd/cstd.ls-h)
+automatically, including when you run the installed `ls-c` from another directory.
 
 ```sh
 cmake -S . -B build/cmake -DWITH_NATIVE_MODULES=ON
 cmake --build build/cmake --target ls-c cstd
 
-./build/cmake/ls-c --repl --module ./build/cmake/libcstd.so \
-    --imports modules/cstd/cstd.ls-h
+./build/cmake/ls-c -e 'cstd_sqrt(81.0)' --module cstd
+./build/cmake/ls-c --repl --module cstd
 ```
 
 The library is `libcstd.so` on Linux, `libcstd.dylib` on macOS, and `cstd.dll` on Windows. With a multi-configuration generator such as Visual Studio, look for both the executable and library in the selected configuration directory, such as `build/cmake/Release`.
 
-For a saved program, replace `--repl` with `--run-program example.c`. Use `--print-result example.c` to also display the value returned by `main`. ls-C reads the declarations from `--imports`, so the examples can be saved as shown. Formatted output uses ls-C's built-in [`lsprintf`](LANGUAGE.md#built-in-formatted-output).
+For a saved program, replace `--repl` with `--run-program example.c`. Use `--print-result example.c` to also display the value returned by `main`. You can pass an explicit library path with `--module` or override the declarations with `--imports`. Formatted output uses ls-C's built-in [`lsprintf`](LANGUAGE.md#built-in-formatted-output).
 
 ## Math
 

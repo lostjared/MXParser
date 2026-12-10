@@ -6,10 +6,105 @@
 #include <MXParser/semantic.hpp>
 #include <charconv>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <string_view>
 #include <type_traits>
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
+
+#ifndef LS_C_INSTALLED_CSTD_LIBDIR
+#define LS_C_INSTALLED_CSTD_LIBDIR "../lib"
+#endif
+#ifndef LS_C_INSTALLED_CSTD_IMPORTS
+#define LS_C_INSTALLED_CSTD_IMPORTS "../share/ls-c/cstd.ls-h"
+#endif
+
+namespace {
+    namespace fs = std::filesystem;
+
+    std::string utf8_path(const fs::path &path) {
+        auto text = path.u8string();
+        return {text.begin(), text.end()};
+    }
+
+    fs::path executable_path(const char *command) {
+        std::error_code error;
+#ifdef _WIN32
+        std::wstring path(32768, L'\0');
+        auto length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+        if (length > 0 && length < path.size()) {
+            path.resize(length);
+            return fs::canonical(path, error);
+        }
+#else
+#ifdef __linux__
+        auto executable = fs::canonical("/proc/self/exe", error);
+        if (!error)
+            return executable;
+#endif
+        if (!fs::path(command).has_parent_path()) {
+            if (const char *path = std::getenv("PATH")) {
+                std::string_view remaining(path);
+                for (;;) {
+                    auto separator = remaining.find(':');
+                    auto candidate = fs::path(remaining.substr(0, separator)) / command;
+                    if (fs::is_regular_file(candidate, error) && access(candidate.c_str(), X_OK) == 0)
+                        return fs::canonical(candidate, error);
+                    if (separator == std::string_view::npos)
+                        break;
+                    remaining.remove_prefix(separator + 1);
+                }
+            }
+        }
+#endif
+        return fs::canonical(command, error);
+    }
+
+    std::string find_cstd_library(const char *command) {
+#if defined(_WIN32)
+        constexpr const char *names[] = {"cstd.dll", "libcstd.dll"};
+#elif defined(__APPLE__)
+        constexpr const char *names[] = {"libcstd.dylib"};
+#else
+        constexpr const char *names[] = {"libcstd.so"};
+#endif
+        const auto executable = executable_path(command);
+        if (!executable.empty()) {
+            const auto directory = executable.parent_path();
+            std::error_code error;
+            for (const auto &location : {directory, directory / LS_C_INSTALLED_CSTD_LIBDIR}) {
+                for (auto name : names) {
+                    auto candidate = location / name;
+                    if (fs::is_regular_file(candidate, error))
+                        return utf8_path(candidate.lexically_normal());
+                }
+            }
+        }
+        throw std::runtime_error("Could not find the cstd shared library; specify its path with --module");
+    }
+
+    std::string find_cstd_imports(const std::string &module_path) {
+        const fs::path library(std::u8string(module_path.begin(), module_path.end()));
+        const auto filename = library.filename();
+        if (filename != "libcstd.so" && filename != "libcstd.dylib" && filename != "cstd.dll" && filename != "libcstd.dll")
+            throw std::runtime_error("Specify --imports for this module");
+
+        std::error_code error;
+        auto resolved_library = fs::weakly_canonical(library, error);
+        const auto directory = (error ? library : resolved_library).parent_path();
+        for (const auto &candidate : {directory / "cstd.ls-h", directory / LS_C_INSTALLED_CSTD_IMPORTS, fs::path("modules/cstd/cstd.ls-h")})
+            if (fs::is_regular_file(candidate, error))
+                return utf8_path(candidate.lexically_normal());
+        throw std::runtime_error("Could not find cstd.ls-h; specify its path with --imports");
+    }
+} // namespace
 
 int main(int argc, char **argv) {
     arg::Argz<std::string> arguments(argc, argv);
@@ -24,13 +119,13 @@ int main(int argc, char **argv) {
     add_flag('i', "repl", "Start the REPL, optionally preloading a file");
     add_value('e', "eval", "Evaluate a source string and print its expression value");
     add_value('f', "file", "Input filename");
-    add_value('m', "module", "Native shared-library path");
-    add_value('H', "imports", "Native import header (.ls-h)");
+    add_value('m', "module", "Native shared-library path or cstd");
+    add_value('H', "imports", "Native import header (.ls-h), optional for cstd");
     add_value('n', "instructions", "Instruction budget; 0 disables it");
 
     auto usage = [&](std::ostream &output) {
-        output << "Usage: " << argv[0] << " [mode] [-f filename | filename] [--module library --imports header.ls-h]\n"
-               << "       " << argv[0] << " -e 'source' [--module library --imports header.ls-h] [--instructions count]\n"
+        output << "Usage: " << argv[0] << " [mode] [-f filename | filename] [--module library [--imports header.ls-h]]\n"
+               << "       " << argv[0] << " -e 'source' [--module library [--imports header.ls-h]] [--instructions count]\n"
                << "Without arguments, starts the REPL. File modes require a filename.\n"
                << "Select one mode; --repl accepts an optional preload filename.\n";
         arguments.help(output);
@@ -90,10 +185,14 @@ int main(int argc, char **argv) {
             throw std::runtime_error("--eval cannot be combined with an input filename");
         if (mode != 0 && mode != 'i' && mode != 'e' && !has_filename)
             throw std::runtime_error("This mode requires an input filename");
-        if (module_path.empty() != imports_path.empty())
-            throw std::runtime_error("Use --module and --imports together");
+        if (module_path.empty() && !imports_path.empty())
+            throw std::runtime_error("--imports requires --module");
         if ((!module_path.empty() || has_instructions) && mode != 'i' && mode != 'r' && mode != 'p' && mode != 'e' && !(mode == 0 && !has_filename))
             throw std::runtime_error("Native imports and instruction budgets require --repl, --run-program, --print-result, or --eval");
+        if (module_path == "cstd")
+            module_path = find_cstd_library(argv[0]);
+        if (!module_path.empty() && imports_path.empty())
+            imports_path = find_cstd_imports(module_path);
     } catch (const arg::ArgException<std::string> &error) {
         std::cerr << error.text() << '\n';
         usage(std::cerr);

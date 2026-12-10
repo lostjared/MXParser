@@ -71,8 +71,9 @@ uvx pcons -B build/pcons \
     all install
 ```
 
-The installation contains `libmxparser.a`, the public headers, and
-`lib/pkgconfig/mxparser.pc`. Consumers must also be able to find the installed
+The installation contains `bin/ls-c` when programs are enabled, plus
+`libmxparser.a`, the public headers, and `lib/pkgconfig/mxparser.pc`.
+Consumers must also be able to find the installed
 MXLex package referenced by that metadata.
 
 ## Building with CMake
@@ -108,7 +109,7 @@ cmake --build build/cmake
 | `-e 'source'` | `--eval 'source'` | Evaluate inline source and print its expression value |
 | `-i` | `--repl` | Start the REPL, optionally preloading a file |
 | `-f filename` | `--file filename` | Select the input file |
-| `-m library` | `--module library` | Load a native library for execution or the REPL; pair with `--imports` |
+| `-m library` | `--module library` | Load a native library by path with `--imports`, or use `--module cstd` to locate the standard library automatically |
 | `-H header.ls-h` | `--imports header.ls-h` | Import the native library's function declarations |
 | `-n count` | `--instructions count` | Set the execution budget; 0 disables it for a long-running game or REPL session |
 
@@ -443,15 +444,14 @@ character classification and case conversion, string inspection, numeric
 conversion, console and file I/O, and time. The exports use the `cstd_` prefix.
 See [cstd.ls-h](modules/cstd/cstd.ls-h) for the signatures.
 
-Both build systems build `cstd` when native modules are enabled. Use
-`libcstd.so` on Linux, `libcstd.dylib` on macOS, or `cstd.dll` on Windows.
-On Windows with a multi-configuration CMake generator, use the library from the
-configuration directory, such as `build/cmake/Release/cstd.dll`. Both install
-commands install `cstd.ls-h` under `share/ls-c` by default.
+Both build systems build `cstd` when native modules are enabled. The installed
+`ls-c` goes in `bin`, and `cstd.ls-h` goes in `share/ls-c` by default. Use
+`--module cstd` to find the shared library and its declarations in either the
+build tree or the installed layout.
 
 ```sh
-./build/cmake/ls-c --repl --module ./build/cmake/libcstd.so \
-    --imports modules/cstd/cstd.ls-h
+ls-c -e 'cstd_sqrt(81.0)' --module cstd
+ls-c --repl --module cstd
 ```
 
 ```text
@@ -463,8 +463,9 @@ $> cstd_strstr_index("hello", "lo")
 3
 ```
 
-The same module and import options work with `--run-program program.c` and
-`--print-result program.c`. For formatted output, use the built-in `lsprintf`.
+The same options work with `--run-program program.c` and `--print-result program.c`.
+To select a specific `cstd` library, pass its path to `--module`. Use `--imports`
+to override the declaration file. For formatted output, use the built-in `lsprintf`.
 
 - String lengths and search positions count bytes. Search functions ending in
   `_index` return a zero-based index or `-1` when the search misses.

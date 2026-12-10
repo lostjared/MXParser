@@ -126,9 +126,11 @@ if native_modules:
 
     cstd_dir = project_dir / "modules" / "cstd"
     cstd = project.SharedLibrary("cstd", env, sources=[cstd_dir / "cstd.cpp"])
+    cstd.depends(project.Install(project.build_dir, [cstd_dir / "cstd.ls-h"], no_prefix=True))
     if platform.is_linux:
         cstd.link(ImportedTarget.from_package(PackageDescription(name="pthread", libraries=["pthread"])))
 
+program_install = []
 if option("PROGRAMS", default=True):
     test_parser = project.Program(
         "test-parser", env, sources=[project_dir / "test.cpp"]
@@ -139,9 +141,12 @@ if option("PROGRAMS", default=True):
     parse_expr = project.Program(
         "ls-c", env, sources=[project_dir / "examples" / "expr.cpp", project_dir / "examples" / "repl.cpp"]
     )
+    program_install.append(project.Install("bin", [parse_expr], mode=0o755))
     test_parser.link(mxparser)
     parser_test.link(mxparser)
     parse_expr.link(mxparser)
+    if native_modules:
+        parse_expr.depends(cstd)
     if os.name != "nt":
         readline = project.find_package("readline", required=True)
         parse_expr.link(readline)
@@ -181,5 +186,6 @@ project.Alias(
     project.Install("lib", [mxparser], mode=0o644),
     project.Install("include/MXParser", public_headers, mode=0o644),
     project.Install("lib/pkgconfig", [pc_file], mode=0o644),
+    *program_install,
     *cstd_install,
 )
