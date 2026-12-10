@@ -144,6 +144,11 @@ if native_modules:
     if platform.is_linux:
         mxparser.link(ImportedTarget.from_package(PackageDescription(name="dl", libraries=["dl"])))
 
+    cstd_dir = project_dir / "modules" / "cstd"
+    cstd = project.SharedLibrary("cstd", env, sources=[cstd_dir / "cstd.cpp"])
+    if platform.is_linux:
+        cstd.link(ImportedTarget.from_package(PackageDescription(name="pthread", libraries=["pthread"])))
+
 if option("PROGRAMS", default=True):
     test_parser = project.Program(
         "test-parser", env, sources=[project_dir / "test.cpp"]
@@ -184,9 +189,17 @@ write_file(
 )
 public_headers = sorted((project_dir / "MXParser").glob("*.hpp"))
 
+cstd_install = []
+if native_modules:
+    cstd_install = [
+        project.Install("bin" if platform.is_windows else "lib", [cstd]),
+        project.Install("share/ls-c", [cstd_dir / "cstd.ls-h"], mode=0o644),
+    ]
+
 project.Alias(
     "install",
     project.Install("lib", [mxparser], mode=0o644),
     project.Install("include/MXParser", public_headers, mode=0o644),
     project.Install("lib/pkgconfig", [pc_file], mode=0o644),
+    *cstd_install,
 )

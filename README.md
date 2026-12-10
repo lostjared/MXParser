@@ -43,6 +43,8 @@ This builds the static `mxparser` library and three example/test programs:
 - `build/pcons/parser-test`
 - `build/pcons/ls-c`
 
+Native-module builds also produce the `cstd` shared library.
+
 For example:
 
 ```bash
@@ -423,6 +425,56 @@ calling convention. Host `long` widths apply at the native boundary, with range
 checks when converting interpreter values. Interpreter instruction limits and
 Ctrl-C polling apply to interpreted execution; native calls run until they return.
 Calls use [libffi's runtime calling interface](https://github.com/libffi/libffi/blob/master/doc/libffi.texi).
+
+### cstd standard library module
+
+Iteration 1 exposes 66 functions backed by the host C runtime, covering math,
+character classification and case conversion, string inspection, numeric
+conversion, console and file I/O, and time. The exports use the `cstd_` prefix.
+See [cstd.ls-h](modules/cstd/cstd.ls-h) for the signatures.
+
+Both build systems build `cstd` when native modules are enabled. Use
+`libcstd.so` on Linux, `libcstd.dylib` on macOS, or `cstd.dll` on Windows.
+On Windows with a multi-configuration CMake generator, use the library from the
+configuration directory, such as `build/cmake/Release/cstd.dll`. Both install
+commands install `cstd.ls-h` under `share/ls-c` by default.
+
+```sh
+./build/cmake/ls-c --repl --module ./build/cmake/libcstd.so \
+    --imports modules/cstd/cstd.ls-h
+```
+
+```text
+$> cstd_sqrt(81.0)
+9
+$> cstd_strtoll("2a", 16)
+42
+$> cstd_strstr_index("hello", "lo")
+3
+```
+
+The same module and import options work with `--run-program program.c` and
+`--print-result program.c`. For formatted output, use the built-in `lsprintf`.
+
+- String lengths and search positions count bytes. Search functions ending in
+  `_index` return a zero-based index or `-1` when the search misses.
+- Character predicates return `0` or `1`. Pass a byte value or `-1` for EOF.
+  `cstd_abs` returns an unsigned magnitude, including for the smallest `int`.
+- Numeric conversions use the host C locale and parse an initial numeric
+  prefix. They return zero when no number is found. Integer bases are `0` for
+  autodetection or `2` through `36`. An invalid base returns zero. Overflow
+  follows the corresponding C conversion function's return-value rules.
+- `cstd_fopen(path, mode)` returns an `unsigned long long` handle or `0` on
+  failure. Modes are `r`, `w`, or `a`, with optional `b` and `+`.
+  Paths are passed to the host C runtime. Close a handle with `cstd_fclose`.
+- `cstd_fgetc` returns a byte as an `int`, or `-1` on EOF or error.
+  Use `cstd_feof` and `cstd_ferror` to distinguish those conditions.
+  File operations return `-1` for a closed or invalid handle.
+  `cstd_fseek` uses origins `0` for start, `1` for current position, and `2`
+  for end. A successful seek returns `0`. Seek between reading and writing
+  on a stream opened with `+`.
+- `cstd_time()` returns epoch seconds. `cstd_clock_seconds()` returns the
+  host C runtime's clock reading in seconds. Both return `-1` if unavailable.
 
 The optional [SDL3 graphics demo](examples/graphics/README.md) provides a window,
 persistent drawing canvas, colored points/rectangles, images, text, and simple

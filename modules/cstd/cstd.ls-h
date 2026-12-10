@@ -1,0 +1,79 @@
+// Iteration 1. Load this header with the cstd shared library.
+
+// Math
+__import__ unsigned int cstd_abs(int n);
+__import__ double cstd_fabs(double x);
+__import__ double cstd_fmin(double x, double y);
+__import__ double cstd_fmax(double x, double y);
+__import__ double cstd_fmod(double x, double y);
+__import__ double cstd_sqrt(double x);
+__import__ double cstd_cbrt(double x);
+__import__ double cstd_pow(double x, double y);
+__import__ double cstd_hypot(double x, double y);
+__import__ double cstd_exp(double x);
+__import__ double cstd_log(double x);
+__import__ double cstd_log10(double x);
+__import__ double cstd_log2(double x);
+__import__ double cstd_sin(double x);
+__import__ double cstd_cos(double x);
+__import__ double cstd_tan(double x);
+__import__ double cstd_asin(double x);
+__import__ double cstd_acos(double x);
+__import__ double cstd_atan(double x);
+__import__ double cstd_atan2(double y, double x);
+__import__ double cstd_floor(double x);
+__import__ double cstd_ceil(double x);
+__import__ double cstd_round(double x);
+__import__ double cstd_trunc(double x);
+
+// Classification and case conversion
+__import__ int cstd_isalnum(int c);
+__import__ int cstd_isalpha(int c);
+__import__ int cstd_isblank(int c);
+__import__ int cstd_iscntrl(int c);
+__import__ int cstd_isdigit(int c);
+__import__ int cstd_isgraph(int c);
+__import__ int cstd_islower(int c);
+__import__ int cstd_isprint(int c);
+__import__ int cstd_ispunct(int c);
+__import__ int cstd_isspace(int c);
+__import__ int cstd_isupper(int c);
+__import__ int cstd_isxdigit(int c);
+__import__ int cstd_tolower(int c);
+__import__ int cstd_toupper(int c);
+
+// String inspection and conversion
+__import__ unsigned long long cstd_strlen(const char *text);
+__import__ int cstd_strcmp(const char *left, const char *right);
+__import__ int cstd_strncmp(const char *left, const char *right, unsigned long long count);
+__import__ long long cstd_strchr_index(const char *text, int c);
+__import__ long long cstd_strrchr_index(const char *text, int c);
+__import__ long long cstd_strstr_index(const char *text, const char *needle);
+__import__ unsigned long long cstd_strspn(const char *text, const char *accept);
+__import__ unsigned long long cstd_strcspn(const char *text, const char *reject);
+__import__ long long cstd_strtoll(const char *text, int base);
+__import__ unsigned long long cstd_strtoull(const char *text, int base);
+__import__ double cstd_strtod(const char *text);
+
+// Console
+__import__ int cstd_getchar(void);
+__import__ int cstd_putchar(int c);
+__import__ int cstd_puts(const char *text);
+__import__ int cstd_flush_stdout(void);
+
+// Files
+__import__ unsigned long long cstd_fopen(const char *path, const char *mode);
+__import__ int cstd_fclose(unsigned long long handle);
+__import__ int cstd_fgetc(unsigned long long handle);
+__import__ int cstd_fputc(int c, unsigned long long handle);
+__import__ int cstd_fputs(const char *text, unsigned long long handle);
+__import__ int cstd_fseek(unsigned long long handle, long offset, int origin);
+__import__ long cstd_ftell(unsigned long long handle);
+__import__ int cstd_feof(unsigned long long handle);
+__import__ int cstd_ferror(unsigned long long handle);
+__import__ int cstd_remove(const char *path);
+__import__ int cstd_rename(const char *old_path, const char *new_path);
+
+// Time
+__import__ long long cstd_time(void);
+__import__ double cstd_clock_seconds(void);

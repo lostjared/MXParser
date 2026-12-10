@@ -42,6 +42,14 @@ if(WITH_NATIVE_MODULES)
     target_link_libraries(mxparser PRIVATE LibFFI::LibFFI ${CMAKE_DL_LIBS})
     add_library(native-module-example SHARED examples/module.cpp)
     mxparser_warnings(native-module-example)
+    find_package(Threads REQUIRED)
+    add_library(cstd SHARED modules/cstd/cstd.cpp)
+    set_target_properties(cstd PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES)
+    if(WIN32)
+        set_target_properties(cstd PROPERTIES PREFIX "")
+    endif()
+    target_link_libraries(cstd PRIVATE Threads::Threads)
+    mxparser_warnings(cstd)
 endif()
 
 if(WITH_SDL3_DEMO)
@@ -144,6 +152,12 @@ install(FILES
 )
 install(FILES cmake/FindLibFFI.cmake DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/mxparser)
 
+if(WITH_NATIVE_MODULES)
+    install(TARGETS cstd
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(FILES modules/cstd/cstd.ls-h DESTINATION ${CMAKE_INSTALL_DATADIR}/ls-c)
+endif()
 
 include(CTest)
 if(BUILD_TESTING)
@@ -189,6 +203,14 @@ if(BUILD_TESTING)
             "-DMODULE=$<TARGET_FILE:test-module>"
             "-DOUTPUT_DIR=${CMAKE_CURRENT_BINARY_DIR}/module-cli"
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/modules-cli.cmake)
+        file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/cstd-tests-data")
+        add_test(NAME cstd-cli COMMAND ls-c
+            --print-result "${CMAKE_CURRENT_SOURCE_DIR}/tests/cstd.c"
+            --module $<TARGET_FILE:cstd>
+            --imports "${CMAKE_CURRENT_SOURCE_DIR}/modules/cstd/cstd.ls-h")
+        set_tests_properties(cstd-cli PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/cstd-tests-data"
+            PASS_REGULAR_EXPRESSION "Result: 42")
     endif()
     add_executable(native-tests tests/native.cpp)
     target_link_libraries(native-tests PRIVATE mxparser MXLex::mxlex)
