@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <vector>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -104,6 +105,23 @@ namespace {
                 return utf8_path(candidate.lexically_normal());
         throw std::runtime_error("Could not find cstd.ls-h; specify its path with --imports");
     }
+
+    void load_eval_arguments(mx::Interpreter &interpreter, const std::vector<std::string> &arguments) {
+        std::string declarations = "const int argc = " + std::to_string(arguments.size()) + "; const char *const argv[] = {";
+        for (const auto &argument : arguments) {
+            declarations += '"';
+            // Encode each byte as a fixed-width escape so arguments remain string data.
+            for (unsigned char byte : argument) {
+                declarations += '\\';
+                declarations += static_cast<char>('0' + (byte >> 6));
+                declarations += static_cast<char>('0' + ((byte >> 3) & 7));
+                declarations += static_cast<char>('0' + (byte & 7));
+            }
+            declarations += "\", ";
+        }
+        declarations += "0};";
+        interpreter.submit(declarations);
+    }
 } // namespace
 
 int main(int argc, char **argv) {
@@ -125,14 +143,16 @@ int main(int argc, char **argv) {
 
     auto usage = [&](std::ostream &output) {
         output << "Usage: " << argv[0] << " [mode] [-f filename | filename] [--module library [--imports header.ls-h]]\n"
-               << "       " << argv[0] << " -e 'source' [--module library [--imports header.ls-h]] [--instructions count]\n"
+               << "       " << argv[0] << " -e 'source' [--module library [--imports header.ls-h]] [--instructions count] [-- [args...]]\n"
                << "Without arguments, starts the REPL. File modes require a filename.\n"
-               << "Select one mode; --repl accepts an optional preload filename.\n";
+               << "Select one mode; --repl accepts an optional preload filename.\n"
+               << "In -e mode, arguments after -- are available as argc and argv[0], argv[1], ...\n";
         arguments.help(output);
     };
     char mode = 0;
     std::string input_filename;
     std::string inline_source;
+    std::vector<std::string> eval_arguments;
     std::string module_path, imports_path;
     bool has_filename = false;
     bool has_instructions = false;
@@ -144,6 +164,8 @@ int main(int argc, char **argv) {
         while ((code = arguments.proc(argument)) != -1) {
             if (code == 'h') {
                 help = true;
+            } else if (code == '-' && mode == 'e' && arguments.options_ended()) {
+                eval_arguments.push_back(argument.arg_value);
             } else if (code == '-' || code == 'f') {
                 if (has_filename)
                     throw std::runtime_error("Specify only one input filename");
@@ -217,6 +239,8 @@ int main(int argc, char **argv) {
             mx::Interpreter interpreter(limits);
             if (!module_path.empty())
                 interpreter.import_module(module_path, imports_path);
+            if (arguments.options_ended())
+                load_eval_arguments(interpreter, eval_arguments);
             if (auto result = interpreter.submit(inline_source))
                 std::cout << *result << '\n';
             return EXIT_SUCCESS;

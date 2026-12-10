@@ -128,6 +128,15 @@ Statements can write to standard output with `lsprintf`.
 ./build/cmake/ls-c --eval='-6 * 7'  # Attach source that starts with a dash
 ```
 
+Put arguments after `--` to make them available to the snippet as read-only
+strings. `argc` counts them, `argv[0]` is the first value, and `argv[argc]` is
+a null pointer. Keep any `ls-c` options before `--`.
+
+```bash
+ls-c -e 'lsprintf("%s\n", argv[0]);' -- 'Hello world'
+shell-cmd --exec-argv . -- ls-c '\.cpp$' -e 'lsprintf("%s\n", argv[0]);' -- '%1'
+```
+
 Start an interactive session with GNU Readline editing/history on Unix, or native
 Windows console line editing on Windows:
 

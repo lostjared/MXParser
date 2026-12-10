@@ -78,6 +78,19 @@ check_eval("42\n" -e "6 * 7")
 check_eval("-42\n" "--eval=-6 * 7")
 check_eval("" --eval "6 * 7\;")
 check_eval("answer=42\n" --eval "{ int n=6*7\; lsprintf(\"answer=%d\\n\", n)\; }")
+check_eval("0\n" -e "argc" --)
+check_eval("1\n" -e "argv[argc] == 0" -- first second)
+check_eval("17\n" -e "(argc + 15)" -- --help --)
+
+set(argument [=[quotes " and backslash \; hello
+second line]=])
+execute_process(COMMAND "${PARSER}" -e [=[lsprintf("%d|%s|%s|%s\n", argc, argv[0], argv[1], argv[2]);]=]
+    -- "${argument}" "" "-f" WORKING_DIRECTORY "${OUTPUT_DIR}"
+    RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE errors TIMEOUT 10)
+string(REPLACE "\r\n" "\n" output "${output}")
+if(NOT status EQUAL 0 OR NOT output STREQUAL "3|${argument}||-f\n" OR NOT errors STREQUAL "")
+    message(FATAL_ERROR "Inline arguments did not round-trip: ${status}\n${output}\n${errors}")
+endif()
 
 function(check_eval_error diagnostic)
     execute_process(COMMAND "${PARSER}" ${ARGN}
