@@ -8,7 +8,7 @@ behavior, examples, and limitations.
 ## Requirements
 
 - A C++23 toolchain with standard library support for `std::generator` (`<generator>`)
-- Installed MXLex libraries and headers with coroutine-based `Scanner::lex()`, and Argz
+- Installed MXLex libraries and headers with coroutine-based `Scanner::lex()`
 - Pcons through [uv](https://docs.astral.sh/uv/), or CMake 3.10+
 - GNU Readline development headers/library on Unix-like systems (`readline-devel`
   or `libreadline-dev`); Windows uses its native console API and needs no Readline
@@ -22,18 +22,17 @@ as `/usr` and `/usr/local` are searched automatically.
 
 ## Building with Pcons
 
-After installing MXLex and Argz, run from the MXParser repository:
+After installing MXLex, run from the MXParser repository:
 
 ```bash
 uvx pcons -B build/pcons --reconfigure
 ```
 
-If either dependency is installed under a non-standard prefix, pass it through
-`PREFIX`. Multiple prefixes use the platform path separator (`:` on Linux):
+If MXLex is installed under a non-standard prefix, pass it through `PREFIX`:
 
 ```bash
 uvx pcons -B build/pcons \
-    PREFIX=/path/to/mxlex-prefix:/path/to/argz-prefix \
+    PREFIX=/path/to/mxlex-prefix \
     --reconfigure
 ```
 
@@ -90,13 +89,13 @@ For non-standard dependency prefixes:
 
 ```bash
 cmake -S . -B build/cmake \
-    -DCMAKE_PREFIX_PATH="/path/to/mxlex-prefix;/path/to/argz-prefix"
+    -DCMAKE_PREFIX_PATH="/path/to/mxlex-prefix"
 cmake --build build/cmake
 ```
 
 ## Interactive REPL
 
-`ls-c` uses Argz for command-line options. Long and short names are equivalent:
+`ls-c` uses the bundled `MXParser/argx.hpp` for command-line options. Long and short names are equivalent:
 
 | Short | Long | Action |
 |-------|------|--------|
@@ -106,6 +105,7 @@ cmake --build build/cmake
 | `-c` | `--check-program` | Validate a translation unit |
 | `-r` | `--run-program` | Execute `main` |
 | `-p` | `--print-result` | Execute `main` and print its result |
+| `-e 'source'` | `--eval 'source'` | Evaluate inline source and print its expression value |
 | `-i` | `--repl` | Start the REPL, optionally preloading a file |
 | `-f filename` | `--file filename` | Select the input file |
 | `-m library` | `--module library` | Load a native library for execution or the REPL; pair with `--imports` |
@@ -116,6 +116,16 @@ Choose one mode. A filename can also be positional, so `ls-c -r example.c`
 and `ls-c --run-program --file example.c` are equivalent. Options may appear
 before or after the filename. Use `--` before a positional filename beginning
 with `-`. A filename without a mode keeps the legacy expression demo behavior.
+
+Pass one quoted source string to `-e` or `--eval` to evaluate it in a fresh
+session. As in the REPL, a trailing semicolon suppresses the expression value.
+Statements can write to standard output with `lsprintf`.
+
+```bash
+./build/cmake/ls-c -e '6 * 7'
+./build/cmake/ls-c --eval '{ int n = 6 * 7; lsprintf("answer=%d\n", n); }'
+./build/cmake/ls-c --eval='-6 * 7'  # Attach source that starts with a dash
+```
 
 Start an interactive session with GNU Readline editing/history on Unix, or native
 Windows console line editing on Windows:
@@ -192,7 +202,7 @@ Existing file execution/check/syntax modes keep their behavior.
 
 The CMake Windows build does not search for or link Readline. For a Visual Studio
 Debug build, start it with `.\build\Debug\ls-c.exe --repl`. Build with a C++23
-Windows toolchain and the usual MXLex/Argz dependencies. Compiler-specific overflow
+Windows toolchain and MXLex. Compiler-specific overflow
 intrinsics have been replaced with portable checked arithmetic. On Unix, a
 nonstandard Readline installation can be selected using `CMAKE_PREFIX_PATH`, or
 `READLINE_INCLUDE_DIR` and `READLINE_LIBRARY`. Pcons also links Readline only on

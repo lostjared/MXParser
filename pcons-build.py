@@ -5,7 +5,7 @@
 # ///
 """Pcons build for MXParser.
 
-Install MXLex and Argz first, then build with::
+Install MXLex first, then build with::
 
     uvx pcons -B build/pcons --reconfigure
 
@@ -70,13 +70,6 @@ if platform.is_linux:
     env.install.copycmd = ["install", "-D", SourcePath(), TargetPath()]
 
 
-def imported_header(name: str, include_dir: Path) -> ImportedTarget:
-    """Create a header-only imported dependency."""
-    return ImportedTarget.from_package(
-        PackageDescription(name=name, include_dirs=[str(include_dir)])
-    )
-
-
 def find_mxlex():
     """Find an installed MXLex package."""
     package = project.find_package("mxlex", required=False)
@@ -103,20 +96,7 @@ def find_mxlex():
     )
 
 
-def find_argz():
-    """Find an installed Argz public header."""
-    for prefix in search_prefixes:
-        if (prefix / "include" / "Argz" / "argz.hpp").is_file():
-            return imported_header("argz", prefix / "include")
-
-    raise SystemExit(
-        "Argz was not found. Install Argz first and pass "
-        "PREFIX=/path/to/prefix when it is outside a standard location."
-    )
-
-
 mxlex = find_mxlex()
-argz = find_argz()
 native_modules = option("WITH_NATIVE_MODULES", default=True)
 if native_modules:
     env.cxx.flags.append("-DMXPARSER_NATIVE_MODULES")
@@ -160,8 +140,8 @@ if option("PROGRAMS", default=True):
         "ls-c", env, sources=[project_dir / "examples" / "expr.cpp", project_dir / "examples" / "repl.cpp"]
     )
     test_parser.link(mxparser)
-    parser_test.link(mxparser, argz)
-    parse_expr.link(mxparser, argz)
+    parser_test.link(mxparser)
+    parse_expr.link(mxparser)
     if os.name != "nt":
         readline = project.find_package("readline", required=True)
         parse_expr.link(readline)

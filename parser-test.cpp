@@ -1,4 +1,4 @@
-#include <Argz/argz.hpp>
+#include <MXParser/argx.hpp>
 #include <MXParser/ast.hpp>
 #include <MXParser/parser.hpp>
 #include <cstdlib>
@@ -6,9 +6,9 @@
 #include <string>
 
 int main(int argc, char **argv) {
-    Argz<std::string> arg_parser(argc, argv);
-    arg_parser.addOptionDoubleValue(256, "input", "Specify a file").addOptionDoubleValue(257, "output", "Specify output file");
-    Argument<std::string> arg;
+    arg::Argz<std::string> arg_parser(argc, argv);
+    arg_parser.addFlagValue(256, "input", "Specify a file").addFlagValue(257, "output", "Specify output file");
+    arg::Argument<std::string> arg;
     std::string in_file, out_file;
     int value = 0;
     try {
@@ -27,7 +27,7 @@ int main(int argc, char **argv) {
                 break;
             }
         }
-    } catch (const ArgException<std::string> &e) {
+    } catch (const arg::ArgException<std::string> &e) {
         std::cerr << e.text() << std::endl;
     }
     if (in_file.length() == 0) {

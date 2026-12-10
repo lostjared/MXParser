@@ -1,5 +1,5 @@
 #include "repl.hpp"
-#include <Argz/argz.hpp>
+#include <MXParser/argx.hpp>
 #include <MXParser/ast.hpp>
 #include <MXParser/interpreter.hpp>
 #include <MXParser/parser.hpp>
@@ -12,8 +12,9 @@
 #include <type_traits>
 
 int main(int argc, char **argv) {
-    Argz<std::string> arguments(argc, argv);
-    auto add_flag = [&](char code, const std::string &name, const std::string &description) { arguments.addOptionSingle(code, description).addOptionDouble(code + 256, name, description); };
+    arg::Argz<std::string> arguments(argc, argv);
+    auto add_flag = [&](char code, const std::string &name, const std::string &description) { arguments.addFlag(code, description).addFlag(code, name, description); };
+    auto add_value = [&](char code, const std::string &name, const std::string &description) { arguments.addFlagValue(code, description).addFlagValue(code, name, description); };
     add_flag('h', "help", "Show usage and options");
     add_flag('s', "syntax", "Print expression syntax");
     add_flag('S', "syntax-program", "Print translation-unit syntax");
@@ -21,30 +22,31 @@ int main(int argc, char **argv) {
     add_flag('r', "run-program", "Execute main and print program output");
     add_flag('p', "print-result", "Execute main and also print its result");
     add_flag('i', "repl", "Start the REPL, optionally preloading a file");
-    arguments.addOptionSingleValue('f', "Input filename").addOptionDoubleValue('f' + 256, "file", "Input filename");
-    arguments.addOptionSingleValue('m', "Native shared-library path").addOptionDoubleValue('m' + 256, "module", "Native shared-library path");
-    arguments.addOptionSingleValue('H', "Native import header (.ls-h)").addOptionDoubleValue('H' + 256, "imports", "Native import header (.ls-h)");
-    arguments.addOptionSingleValue('n', "Instruction budget; 0 disables it").addOptionDoubleValue('n' + 256, "instructions", "Instruction budget; 0 disables it");
+    add_value('e', "eval", "Evaluate a source string and print its expression value");
+    add_value('f', "file", "Input filename");
+    add_value('m', "module", "Native shared-library path");
+    add_value('H', "imports", "Native import header (.ls-h)");
+    add_value('n', "instructions", "Instruction budget; 0 disables it");
 
     auto usage = [&](std::ostream &output) {
         output << "Usage: " << argv[0] << " [mode] [-f filename | filename] [--module library --imports header.ls-h]\n"
+               << "       " << argv[0] << " -e 'source' [--module library --imports header.ls-h] [--instructions count]\n"
                << "Without arguments, starts the REPL. File modes require a filename.\n"
                << "Select one mode; --repl accepts an optional preload filename.\n";
         arguments.help(output);
     };
     char mode = 0;
     std::string input_filename;
+    std::string inline_source;
     std::string module_path, imports_path;
     bool has_filename = false;
     bool has_instructions = false;
     mx::ExecutionLimits limits;
     bool help = false;
     try {
-        Argument<std::string> argument;
+        arg::Argument<std::string> argument;
         int code;
         while ((code = arguments.proc(argument)) != -1) {
-            if (code >= 256)
-                code -= 256;
             if (code == 'h') {
                 help = true;
             } else if (code == '-' || code == 'f') {
@@ -72,6 +74,11 @@ int main(int argc, char **argv) {
             } else {
                 if (mode != 0 && mode != code)
                     throw std::runtime_error("Select only one mode");
+                if (code == 'e') {
+                    if (mode == 'e')
+                        throw std::runtime_error("Specify only one source string");
+                    inline_source = argument.arg_value;
+                }
                 mode = static_cast<char>(code);
             }
         }
@@ -79,13 +86,15 @@ int main(int argc, char **argv) {
             usage(std::cout);
             return EXIT_SUCCESS;
         }
-        if (mode != 0 && mode != 'i' && !has_filename)
+        if (mode == 'e' && has_filename)
+            throw std::runtime_error("--eval cannot be combined with an input filename");
+        if (mode != 0 && mode != 'i' && mode != 'e' && !has_filename)
             throw std::runtime_error("This mode requires an input filename");
         if (module_path.empty() != imports_path.empty())
             throw std::runtime_error("Use --module and --imports together");
-        if ((!module_path.empty() || has_instructions) && mode != 'i' && mode != 'r' && mode != 'p' && !(mode == 0 && !has_filename))
-            throw std::runtime_error("Native imports and instruction budgets require --repl, --run-program, or --print-result");
-    } catch (const ArgException<std::string> &error) {
+        if ((!module_path.empty() || has_instructions) && mode != 'i' && mode != 'r' && mode != 'p' && mode != 'e' && !(mode == 0 && !has_filename))
+            throw std::runtime_error("Native imports and instruction budgets require --repl, --run-program, --print-result, or --eval");
+    } catch (const arg::ArgException<std::string> &error) {
         std::cerr << error.text() << '\n';
         usage(std::cerr);
         return EXIT_FAILURE;
@@ -103,15 +112,22 @@ int main(int argc, char **argv) {
     bool print_result = mode == 'p';
     bool run_program = mode == 'r' || print_result;
     bool check_program = mode == 'c';
-    const char *filename = input_filename.c_str();
-    std::fstream file;
-    file.open(filename, std::ios::in);
-    if (!file.is_open()) {
-        std::cerr << "Error could not open file: " << filename << std::endl;
-        return EXIT_FAILURE;
-    }
 
     try {
+        if (mode == 'e') {
+            mx::Interpreter interpreter(limits);
+            if (!module_path.empty())
+                interpreter.import_module(module_path, imports_path);
+            if (auto result = interpreter.submit(inline_source))
+                std::cout << *result << '\n';
+            return EXIT_SUCCESS;
+        }
+
+        std::ifstream file(input_filename);
+        if (!file.is_open()) {
+            std::cerr << "Error could not open file: " << input_filename << '\n';
+            return EXIT_FAILURE;
+        }
         mx::Parser parser(file);
         if (run_program) {
             auto program = parser.parse_program();
@@ -157,6 +173,5 @@ int main(int argc, char **argv) {
         std::cerr << "Exception: Unexpected EOF.\n";
         return EXIT_FAILURE;
     }
-    file.close();
     return EXIT_SUCCESS;
 }

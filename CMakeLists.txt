@@ -17,7 +17,6 @@ include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
 find_package(MXLex REQUIRED)
-find_packagE(Argz REQUIRED)
 option(WITH_NATIVE_MODULES "Enable shared-library imports using libffi" ON)
 option(WITH_SDL3_DEMO "Build the optional SDL3 graphics module" OFF)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
@@ -92,9 +91,9 @@ endif()
 mxparser_warnings(parser-test)
 mxparser_warnings(ls-c)
 
-target_link_libraries(test-parser PRIVATE mxparser MXLex::mxlex Argz::argz)
-target_link_libraries(parser-test PRIVATE mxparser MXLex::mxlex Argz::argz)
-target_link_libraries(ls-c PRIVATE mxparser MXLex::mxlex Argz::argz)
+target_link_libraries(test-parser PRIVATE mxparser MXLex::mxlex)
+target_link_libraries(parser-test PRIVATE mxparser MXLex::mxlex)
+target_link_libraries(ls-c PRIVATE mxparser MXLex::mxlex)
 if(WITH_SDL3_DEMO)
     add_custom_target(run-tetris
         COMMAND $<TARGET_FILE:ls-c> --run-program "${CMAKE_CURRENT_SOURCE_DIR}/examples/graphics/tetris.c"

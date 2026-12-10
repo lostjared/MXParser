@@ -63,3 +63,36 @@ string(REPLACE "\r\n" "\n" output "${output}")
 if(NOT status EQUAL 0 OR NOT output STREQUAL "Result: 500\n" OR NOT errors STREQUAL "")
     message(FATAL_ERROR "Unlimited instruction budget failed: ${status}\n${output}\n${errors}")
 endif()
+
+function(check_eval expected)
+    execute_process(COMMAND "${PARSER}" ${ARGN}
+        WORKING_DIRECTORY "${OUTPUT_DIR}"
+        RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE errors TIMEOUT 10)
+    string(REPLACE "\r\n" "\n" output "${output}")
+    if(NOT status EQUAL 0 OR NOT output STREQUAL expected OR NOT errors STREQUAL "")
+        message(FATAL_ERROR "Inline evaluation failed: ${status}\n${output}\n${errors}")
+    endif()
+endfunction()
+
+check_eval("42\n" -e "6 * 7")
+check_eval("-42\n" "--eval=-6 * 7")
+check_eval("" --eval "6 * 7\;")
+check_eval("answer=42\n" --eval "{ int n=6*7\; lsprintf(\"answer=%d\\n\", n)\; }")
+
+function(check_eval_error diagnostic)
+    execute_process(COMMAND "${PARSER}" ${ARGN}
+        WORKING_DIRECTORY "${OUTPUT_DIR}"
+        RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE errors TIMEOUT 10)
+    if(NOT status EQUAL 1 OR NOT output STREQUAL "" OR NOT errors MATCHES "${diagnostic}")
+        message(FATAL_ERROR "Expected inline evaluation failure: ${status}\n${output}\n${errors}")
+    endif()
+endfunction()
+
+check_eval_error("Expected Value" -e)
+check_eval_error("Select only one mode" --repl -e "6 * 7")
+check_eval_error("only one source string" -e 1 --eval 2)
+check_eval_error("input filename" -e "6 * 7" program.c)
+check_eval_error("^Exception:" -e "1 +")
+check_eval_error("^Semantic error:" -e "missing()")
+check_eval_error("division by zero" -e "1 / 0")
+check_eval_error("instruction limit exceeded" -e "for (int n=0\; n<500\; ++n) {}" --instructions 100)
