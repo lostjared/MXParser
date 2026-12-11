@@ -187,5 +187,24 @@ int main(void) {
     if (cstd_fclose(stdin) != -1 || cstd_fclose(stdout) != -1 || cstd_fclose(stderr) != -1 ||
         cstd_fprintf(stdout, "%s\n", "stdout") != 7 || cstd_fprintf(stderr, "%s\n", "stderr") != 7)
         return 31;
+
+    const char *path = "whole-file.txt";
+    cstd_remove(path);
+    if (cstd_readfile(path) != 0 ||
+        cstd_writefile(path, "w", "first\n") != 0 ||
+        cstd_writefile(path, "a", "second\n") != 0 ||
+        cstd_writefile(path, "r", "ignored") != -1 ||
+        cstd_writefile(path, "invalid", "ignored") != -1)
+        return 32;
+    const char *whole_text = cstd_readfile(path);
+    if (!whole_text || cstd_strcmp(whole_text, "first\nsecond\n") != 0 ||
+        cstd_writefile(path, "w", "") != 0)
+        return 33;
+    char *empty = cstd_readfile(path);
+    if (!empty || empty[0] != 0 || cstd_strcmp(whole_text, "first\nsecond\n") != 0 ||
+        cstd_remove(path) != 0)
+        return 34;
+    cstd_free(empty);
+    cstd_free((void *)whole_text);
     return 42;
 }

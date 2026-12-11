@@ -580,6 +580,9 @@ standard error. Use `printf` or `lsprintf` for built-in formatted output.
 - `cstd_fread(buffer, size, count, stream)` and
   `cstd_fwrite(buffer, size, count, stream)` transfer bytes through character
   buffers and return the number of complete elements transferred.
+- `cstd_readfile(path)` reads a whole text file into a NUL-terminated string
+  that you release with `cstd_free`. Use `cstd_writefile(path, "w", text)` to
+  write a string or pass `"a"` to append it.
 - `cstd_time()` returns epoch seconds. `cstd_clock_seconds()` returns the
   host C runtime's clock reading in seconds. Both return `-1` if unavailable.
 

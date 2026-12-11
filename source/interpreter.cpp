@@ -168,6 +168,7 @@ namespace mx {
             TypePtr signature;
             CstdOperation operation;
             CstdFileAccess file_access;
+            CstdPathAccess path_access;
         };
         std::unordered_map<std::string, ImportedFunction> imported_functions;
         std::string imported_source;
@@ -1520,11 +1521,58 @@ namespace mx {
             });
             return integer(transferred / size, signature->element);
         }
+        Value read_file(const std::string &path, const ImportedFunction &imported) {
+            const auto &type = imported.signature->element;
+            if (limits.object_bytes == 0)
+                return {type, Pointer{}};
+            const auto &character = type->element;
+            try {
+                std::map<size_t, Cell> cells;
+                size_t length = 0;
+                const auto status = imported.path_access(path.c_str(), "r", [&](CstdStream stream) {
+                    while (true) {
+                        tick();
+                        const int byte = stream.get(stream.context);
+                        if (byte == EOF)
+                            return stream.error(stream.context) ? -1 : 0;
+                        if (length >= limits.object_bytes - 1)
+                            return -1;
+                        cells.emplace_hint(cells.end(), length++, Cell{integer(byte, character), true, false});
+                    }
+                });
+                if (status == 0) {
+                    cells.emplace_hint(cells.end(), length, Cell{integer(0, character), true, false});
+                    const auto size = length + 1;
+                    if (auto *allocation = allocate_storage(size, AllocationKind::Heap)) {
+                        allocation->cells.swap(cells);
+                        return {type, Pointer{allocation, 0, 0, size}};
+                    }
+                }
+            } catch (const std::bad_alloc &) {
+                // A whole-file read returns null if the result cannot be allocated.
+            }
+            return {type, Pointer{}};
+        }
+        Value write_file(std::span<const Value> args, const ImportedFunction &imported) {
+            const auto &parameters = imported.signature->parameters;
+            const auto mode = c_string(convert(args[1], parameters[1]));
+            if (mode.empty() || (mode.front() != 'w' && mode.front() != 'a'))
+                return integer(-1);
+            const auto path = c_string(convert(args[0], parameters[0]));
+            const auto text = c_string(convert(args[2], parameters[2]));
+            return integer(imported.path_access(path.c_str(), mode.c_str(), [&](CstdStream stream) {
+                return stream.write(stream.context, text.data(), text.size()) == text.size() ? 0 : -1;
+            }));
+        }
         Value invoke_stdio(std::span<const Value> args, const ImportedFunction &imported) {
             using O = CstdOperation;
             const auto operation = imported.operation;
             const auto &parameters = imported.signature->parameters;
             const auto status = [&](int result) { return integer(result); };
+            if (operation == O::ReadFile)
+                return read_file(c_string(convert(args[0], parameters[0])), imported);
+            if (operation == O::WriteFile)
+                return write_file(args, imported);
             if (operation == O::ReadBlock || operation == O::WriteBlock)
                 return transfer_file_block(args, imported);
             if (operation == O::Print) {
@@ -1893,7 +1941,7 @@ namespace mx {
         runtime.submit(imports.declarations);
         for (auto &function : imports.functions) {
             runtime.imported_functions.emplace(function.name, Implementation::ImportedFunction{
-                std::move(function.signature), function.operation, std::move(function.file_access)});
+                std::move(function.signature), function.operation, std::move(function.file_access), std::move(function.path_access)});
             if (function.callback)
                 runtime.callbacks.emplace(function.name, std::move(function.callback));
         }

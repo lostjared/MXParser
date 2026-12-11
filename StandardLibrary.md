@@ -291,6 +291,30 @@ Either function returns zero for a zero size, a zero count, or an invalid
 handle. A short read may fill part of the last element. Use `cstd_feof` and
 `cstd_ferror` to check why a read stopped.
 
+### Whole-file text I/O
+
+`cstd_readfile(path)` opens a file in text mode, reads it into a new
+NUL-terminated `char *`, and closes the file. It returns `0` if the file could
+not be read or the result exceeds the interpreter's object size limit,
+including the terminator. An empty file returns an empty string. Release the
+result with `cstd_free`.
+
+`cstd_writefile(path, mode, text)` writes a NUL-terminated string and closes
+the file. It returns `0` on success or `-1` on an invalid mode, open failure,
+write failure, or close failure. Use `"w"` to replace the file or `"a"` to
+append. The usual `b` and `+` modifiers are accepted for these modes.
+
+```c
+int main(void) {
+    char *text = cstd_readfile("input.txt");
+    if (!text)
+        return 1;
+    int status = cstd_writefile("output.txt", "w", text);
+    cstd_free(text);
+    return status != 0;
+}
+```
+
 ## Time
 
 | Function | What it does | Example |

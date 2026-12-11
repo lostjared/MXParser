@@ -93,13 +93,16 @@ namespace mx {
                 return matches(O::ReadBlock, size, {pointer, size, size, handle});
             if (name == "cstd_fwrite")
                 return matches(O::WriteBlock, size, {Type::pointer(Type::qualified(void_type, {.is_const = true})), size, size, handle});
-            if (!has_ellipsis && name != "cstd_fgets")
-                return O::None;
-
             const auto number = Type::scalar_type(S::Int);
             const auto character = Type::scalar_type(S::Char);
             const auto buffer = Type::pointer(character);
             const auto text = Type::pointer(Type::qualified(character, {.is_const = true}));
+            if (name == "cstd_readfile")
+                return matches(O::ReadFile, buffer, {text});
+            if (name == "cstd_writefile")
+                return matches(O::WriteFile, number, {text, text, text});
+            if (!has_ellipsis && name != "cstd_fgets")
+                return O::None;
             if (name == "cstd_printf")
                 return matches(O::Print, number, {text});
             if (name == "cstd_sprintf")
@@ -185,6 +188,24 @@ namespace mx {
                 if (context.error)
                     std::rethrow_exception(context.error);
                 return status;
+            };
+        }
+        CstdPathAccess bind_path_access(const std::shared_ptr<Module> &module) {
+            const auto open = reinterpret_cast<unsigned long long (*)(const char *, const char *)>(module->symbol("cstd_fopen"));
+            const auto close = reinterpret_cast<int (*)(unsigned long long)>(module->symbol("cstd_fclose"));
+            const auto with_stream = bind_stream_access(module);
+            return [open, close, with_stream](const char *path, const char *mode, const std::function<int(CstdStream)> &operation) {
+                const auto handle = open(path, mode);
+                if (!handle)
+                    return -1;
+                int status;
+                try {
+                    status = with_stream(handle, operation);
+                } catch (...) {
+                    close(handle);
+                    throw;
+                }
+                return close(handle) == 0 ? status : -1;
             };
         }
         struct Buffer {
@@ -412,17 +433,19 @@ namespace mx {
                 const bool block = operation == CstdOperation::ReadBlock || operation == CstdOperation::WriteBlock;
                 const bool file = operation == CstdOperation::PrintFile || operation == CstdOperation::ScanFile ||
                                   operation == CstdOperation::ReadLine || block;
+                const bool path = operation == CstdOperation::ReadFile || operation == CstdOperation::WriteFile;
                 if (block && !standard_streams)
                     throw std::runtime_error("module does not support cstd block I/O: " + name);
-                if (!file)
+                if (!file && !path)
                     module->symbol(operation >= CstdOperation::Print ? "cstd_interpreter_stream" : "cstd_interpreter_memory");
-                imports.functions.push_back({name, signature, {}, operation, file ? bind_stream_access(module) : CstdFileAccess{}});
+                imports.functions.push_back({name, signature, {}, operation, file ? bind_stream_access(module) : CstdFileAccess{},
+                                             path ? bind_path_access(module) : CstdPathAccess{}});
                 continue;
             }
             if (ellipses[i])
                 throw std::runtime_error("unsupported variadic module import: " + name);
             auto bound = std::make_shared<Function>(module, signature, name);
-            imports.functions.push_back({name, signature, [bound](const auto &arguments) { return bound->call(arguments); }, CstdOperation::None, {}});
+            imports.functions.push_back({name, signature, [bound](const auto &arguments) { return bound->call(arguments); }, CstdOperation::None, {}, {}});
         }
         return imports;
     }

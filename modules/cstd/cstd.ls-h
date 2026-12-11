@@ -84,6 +84,8 @@ __import__ int cstd_snprintf(char *buffer, unsigned long capacity, const char *f
 __import__ int cstd_sscanf(const char *text, const char *format, ...);
 
 // Files
+__import__ char *cstd_readfile(const char *path);
+__import__ int cstd_writefile(const char *path, const char *mode, const char *text);
 __import__ unsigned long long cstd_fopen(const char *path, const char *mode);
 __import__ int cstd_fclose(unsigned long long handle);
 __import__ int cstd_fgetc(unsigned long long handle);
