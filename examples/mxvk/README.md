@@ -20,8 +20,10 @@ working Vulkan driver.
 Run the image example with `cmake --build build/mxvk-demo --target run-mxvk-image`.
 It compiles `shaders/image.vert` and `shaders/image.frag` to SPIR-V and copies
 them alongside `data/image.png` into the build's `data` directory. The example
-fits the PNG inside the window and samples it in the fragment shader. Press
-Escape or click the window's close button to exit.
+fits the PNG inside the window and samples it in the fragment shader.
+`image.frag` can use `sprite.time` for elapsed seconds since the render loop
+started. The demo updates it with `mxvk_ticks()` and `mxvk_sprite_params()`
+before each draw. Press Escape or click the window's close button to exit.
 
 To run the example directly from the repository root:
 

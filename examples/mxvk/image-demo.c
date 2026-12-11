@@ -33,7 +33,7 @@ int main(int argc, char **argv) {
         image_demo_find_asset(vertex, sizeof(vertex), source, directory_length, "image.vert.spv") &&
         image_demo_find_asset(fragment, sizeof(fragment), source, directory_length, "image.frag.spv");
 
-    if (!mxvk_open("MXVK image shader", 640, 360))
+    if (!mxvk_open("MXVK image shader", 1920, 1080))
         return 1;
 
     int sprite = mxvk_sprite_load(image, custom_shaders ? vertex : "", custom_shaders ? fragment : "");
@@ -44,6 +44,7 @@ int main(int argc, char **argv) {
 
     int image_width = mxvk_sprite_width(sprite);
     int image_height = mxvk_sprite_height(sprite);
+    unsigned long long start_ticks = mxvk_ticks();
     int result = 0;
     while (mxvk_running()) {
         int width = mxvk_width();
@@ -55,8 +56,9 @@ int main(int argc, char **argv) {
             draw_height = height;
         }
         if (draw_width > 0 && draw_height > 0 &&
-            !mxvk_sprite_draw(sprite, (width - draw_width) / 2, (height - draw_height) / 2,
-                              draw_width, draw_height)) {
+            (!mxvk_sprite_params(sprite, (float)(mxvk_ticks() - start_ticks) / 1000.0f, 0.0f, 0.0f, 0.0f) ||
+             !mxvk_sprite_draw(sprite, (width - draw_width) / 2, (height - draw_height) / 2,
+                               draw_width, draw_height))) {
             result = 3;
             break;
         }
