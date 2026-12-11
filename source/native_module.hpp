@@ -1,14 +1,22 @@
 #pragma once
 #include "MXParser/interpreter.hpp"
+#include "../modules/cstd/stream.hpp"
 
 namespace mx {
-    enum class MemoryOperation { None, Allocate, AllocateZeroed, Free };
+    enum class CstdOperation {
+        None, Allocate, AllocateZeroed, Free, Print, PrintString, PrintBounded, PrintFile, Scan, ScanString, ScanFile, ReadLine
+    };
+    inline bool variadic(CstdOperation operation) {
+        return operation >= CstdOperation::Print && operation <= CstdOperation::ScanFile;
+    }
+    using CstdFileAccess = std::function<int(unsigned long long, const std::function<int(CstdStream)> &)>;
 
     struct NativeImport {
         std::string name;
         TypePtr signature;
         NativeCallback callback;
-        MemoryOperation memory = MemoryOperation::None;
+        CstdOperation operation = CstdOperation::None;
+        CstdFileAccess file_access;
     };
     struct NativeModuleImports {
         std::string declarations;

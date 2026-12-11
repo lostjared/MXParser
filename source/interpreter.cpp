@@ -1,9 +1,11 @@
 #include "MXParser/interpreter.hpp"
 #include "MXParser/parser.hpp"
 #include "arithmetic.hpp"
+#include "cstd_scan.hpp"
 #include "native_module.hpp"
 #include <algorithm>
 #include <bit>
+#include <bitset>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
@@ -14,6 +16,7 @@
 #include <map>
 #include <new>
 #include <set>
+#include <span>
 #include <sstream>
 #include <unordered_map>
 
@@ -162,7 +165,8 @@ namespace mx {
         std::unordered_map<std::string, NativeCallback> callbacks;
         struct ImportedFunction {
             TypePtr signature;
-            MemoryOperation memory;
+            CstdOperation operation;
+            CstdFileAccess file_access;
         };
         std::unordered_map<std::string, ImportedFunction> imported_functions;
         std::string imported_source;
@@ -446,7 +450,7 @@ namespace mx {
             const auto &parameters = imported.signature->parameters;
             require(args.size() == parameters.size(), "wrong argument count for " + name);
             tick();
-            if (imported.memory == MemoryOperation::Free) {
+            if (imported.operation == CstdOperation::Free) {
                 const auto pointer = std::get<Pointer>(convert(args[0], parameters[0]).data);
                 if (!pointer.allocation)
                     return {};
@@ -456,7 +460,7 @@ namespace mx {
                 pointer.allocation->cells.clear();
                 return {};
             }
-            const bool zero = imported.memory == MemoryOperation::AllocateZeroed;
+            const bool zero = imported.operation == CstdOperation::AllocateZeroed;
             const auto count = zero ? bits(convert(args[0], parameters[0])) : uint64_t(1);
             const auto width = bits(convert(args.back(), parameters.back()));
             const auto &type = imported.signature->element;
@@ -1113,7 +1117,18 @@ namespace mx {
                 return result;
             fail("lsprintf unterminated string or output limit exceeded");
         }
-        Value print(const std::vector<Value> &input) {
+        S format_integer_type(std::string_view length, bool is_signed) {
+            if (length == "hh")
+                return is_signed ? S::SignedChar : S::UnsignedChar;
+            if (length == "h")
+                return is_signed ? S::Short : S::UnsignedShort;
+            if (length == "ll")
+                return is_signed ? S::LongLong : S::UnsignedLongLong;
+            if (length.empty())
+                return is_signed ? S::Int : S::UnsignedInt;
+            return is_signed ? S::Long : S::UnsignedLong;
+        }
+        std::string format_output(std::span<const Value> input) {
             require(!input.empty(), "lsprintf requires a format string");
             auto format_type = Type::pointer(Type::qualified(Type::scalar_type(S::Char), {.is_const = true}));
             auto format = c_string(convert(input.front(), format_type));
@@ -1217,8 +1232,7 @@ namespace mx {
                     specification += "." + std::to_string(*precision);
                 if (std::string("diouxXn").find(conversion) != std::string::npos) {
                     require(length != "L", "lsprintf invalid integer length modifier");
-                    S signed_type = length == "hh" ? S::SignedChar : length == "h" ? S::Short : length == "ll" ? S::LongLong : length.empty() ? S::Int : S::Long;
-                    S unsigned_kind = length == "hh" ? S::UnsignedChar : length == "h" ? S::UnsignedShort : length == "ll" ? S::UnsignedLongLong : length.empty() ? S::UnsignedInt : S::UnsignedLong;
+                    auto signed_type = format_integer_type(length, true);
                     if (conversion == 'n') {
                         require(flags.empty() && !width && !precision, "lsprintf %n does not allow flags, width, or precision");
                         auto value = next();
@@ -1229,7 +1243,7 @@ namespace mx {
                         store({std::get<Pointer>(value.data), target}, integer(output.size(), target));
                     } else {
                         bool signed_conversion = conversion == 'd' || conversion == 'i';
-                        auto type = Type::scalar_type(signed_conversion ? signed_type : unsigned_kind);
+                        auto type = Type::scalar_type(format_integer_type(length, signed_conversion));
                         auto value = convert(integral(next(), length.empty() || length == "h" || length == "hh" ? 4 : 8), type);
                         if (signed_conversion)
                             formatted(specification + "ll" + conversion, static_cast<long long>(signed_bits(bits(value), type)));
@@ -1262,6 +1276,10 @@ namespace mx {
                     formatted(specification + "p", address ? reinterpret_cast<void *>(address) : nullptr);
                 }
             }
+            return output;
+        }
+        Value print(const std::vector<Value> &input) {
+            const auto output = format_output(input);
             try {
                 std::cout.write(output.data(), static_cast<std::streamsize>(output.size()));
             } catch (const std::ios_base::failure &) {
@@ -1269,11 +1287,276 @@ namespace mx {
             }
             return std::cout ? integer(output.size()) : integer(UINT32_MAX);
         }
+        Reference format_destination(const Value &value, S kind) {
+            const auto type = bare(value.type);
+            require(type->kind == K::Pointer && bare(type->element)->kind == K::Scalar &&
+                    bare(type->element)->scalar == kind && !type->element->top_qualifiers().is_const,
+                    "cstd formatted I/O destination type does not match conversion");
+            return {std::get<Pointer>(value.data), type->element};
+        }
+        void check_buffer(const Reference &buffer, size_t count) {
+            if (count == 0)
+                return;
+            access(buffer);
+            require(count <= buffer.pointer.upper - buffer.pointer.offset &&
+                    count <= buffer.pointer.allocation->size - buffer.pointer.offset,
+                    "cstd character buffer is too small");
+        }
+        void write_chars(Reference buffer, std::string_view text, bool terminate) {
+            const auto count = text.size() + size_t(terminate);
+            if (count == 0)
+                return;
+            check_buffer(buffer, count);
+            const auto &allocation = *buffer.pointer.allocation;
+            auto item = buffer;
+            for (size_t i = 0; i < count; ++i, ++item.pointer.offset) {
+                tick();
+                if (allocation.kind == AllocationKind::Declared) {
+                    const auto cell = allocation.cells.find(item.pointer.offset);
+                    require(cell != allocation.cells.end() && compatible_cell(cell->second, item.type) &&
+                            !cell->second.readonly, "cstd character buffer contains a read-only or incompatible object");
+                } else if (const auto *cell = heap_cell(item))
+                    require(!cell->readonly, "cstd character buffer contains a read-only object");
+            }
+            for (size_t i = 0; i < count; ++i, ++buffer.pointer.offset)
+                store(buffer, integer(i < text.size() ? static_cast<unsigned char>(text[i]) : 0, buffer.type));
+        }
+        std::bitset<256> scan_set(std::string_view format, size_t &index) {
+            std::bitset<256> set;
+            const bool negate = index < format.size() && format[index] == '^';
+            index += size_t(negate);
+            const auto start = index;
+            if (index < format.size() && format[index] == ']')
+                ++index;
+            const auto end = format.find(']', index);
+            require(end != std::string_view::npos, "cstd scanf has an unterminated scanset");
+            for (auto pos = start; pos < end;) {
+                const auto first = static_cast<unsigned char>(format[pos++]);
+                set.set(first);
+                if (pos + 1 < end && format[pos] == '-') {
+                    const auto last = static_cast<unsigned char>(format[pos + 1]);
+                    require(first <= last, "cstd scanf has a descending scanset range");
+                    for (unsigned c = first; c <= last; ++c)
+                        set.set(c);
+                    pos += 2;
+                }
+            }
+            index = end + 1;
+            return negate ? ~set : set;
+        }
+        int scan(ScanInput &input, std::span<const Value> args, const TypePtr &format_type) {
+            const auto format = c_string(convert(args.front(), format_type));
+            size_t argument = 1;
+            int assigned = 0;
+            auto input_failure = [&] { return assigned ? assigned : -1; };
+            const std::function<void()> consume = [&] {
+                tick();
+                require(input.count() < limits.output_bytes, "cstd scanf input limit exceeded");
+            };
+            auto skip_space = [&] {
+                while (scan_space(input.peek())) {
+                    consume();
+                    input.take();
+                }
+            };
+
+            for (size_t i = 0; i < format.size();) {
+                tick();
+                auto c = static_cast<unsigned char>(format[i++]);
+                if (scan_space(c)) {
+                    skip_space();
+                    continue;
+                }
+                const bool literal = c != '%' || (i < format.size() && format[i] == '%');
+                if (literal) {
+                    if (c == '%') {
+                        ++i;
+                        skip_space();
+                    }
+                    if (input.peek() == EOF)
+                        return input_failure();
+                    if (input.peek() != c)
+                        return assigned;
+                    consume();
+                    input.take();
+                    continue;
+                }
+
+                const bool suppressed = i < format.size() && format[i] == '*';
+                i += size_t(suppressed);
+                size_t width = 0;
+                const auto width_start = i;
+                while (i < format.size() && format[i] >= '0' && format[i] <= '9') {
+                    const auto digit = size_t(format[i++] - '0');
+                    require(width <= (SIZE_MAX - digit) / 10, "cstd scanf field width is too large");
+                    width = width * 10 + digit;
+                }
+                const bool has_width = i != width_start;
+                require(!has_width || width != 0, "cstd scanf field width must be positive");
+                const auto length_start = i;
+                if (i < format.size() && std::string_view("hljztL").find(format[i]) != std::string_view::npos) {
+                    const auto length = format[i++];
+                    if (i < format.size() && (length == 'h' || length == 'l') && format[i] == length)
+                        ++i;
+                }
+                const auto length = std::string_view(format).substr(length_start, i - length_start);
+                require(i < format.size(), "cstd scanf has an incomplete conversion");
+                const char conversion = format[i++];
+                const bool floating_field = std::string_view("fFeEgGaA").find(conversion) != std::string_view::npos;
+                const bool integral_field = std::string_view("diouxXn").find(conversion) != std::string_view::npos;
+                const bool character_field = conversion == 'c' || conversion == 's' || conversion == '[';
+                require(floating_field || integral_field || character_field, "cstd scanf has an unsupported conversion");
+                require(!character_field || length.empty(), "cstd scanf wide character conversions are unsupported");
+                require(!integral_field || length != "L", "cstd scanf has an invalid integer length modifier");
+                require(!floating_field || length.empty() || length == "l" || length == "L",
+                        "cstd scanf has an invalid floating length modifier");
+                require(conversion != 'n' || (!suppressed && !has_width), "cstd scanf %n requires a destination and no field width");
+                const auto characters = conversion == '[' ? scan_set(format, i) : std::bitset<256>{};
+                const bool signed_field = conversion == 'd' || conversion == 'i' || conversion == 'n';
+                const auto kind = character_field ? S::Char
+                    : floating_field ? (length == "l" ? S::Double : length == "L" ? S::LongDouble : S::Float)
+                    : format_integer_type(length, signed_field);
+                Reference destination;
+                if (!suppressed) {
+                    require(argument < args.size(), "cstd scanf has too few destination arguments");
+                    destination = format_destination(args[argument++], kind);
+                    access(destination);
+                }
+                if (conversion == 'n') {
+                    require(input.count() <= (mask(destination.type) >> 1), "cstd scanf %n count does not fit its destination");
+                    store(destination, integer(input.count(), destination.type));
+                    continue;
+                }
+                if (conversion != 'c' && conversion != '[')
+                    skip_space();
+                if (input.peek() == EOF)
+                    return input_failure();
+                if (!has_width)
+                    width = conversion == 'c' ? 1 : SIZE_MAX;
+                ScanItem item(input, width, consume);
+                if (character_field) {
+                    while (item.take_if([&](int byte) {
+                        return conversion == 'c' || (conversion == 's' ? !scan_space(byte) : characters.test(byte));
+                    })) {
+                    }
+                    if (conversion == 'c' && item.token.size() != width)
+                        return input_failure();
+                    if (item.token.empty())
+                        return assigned;
+                    if (!suppressed)
+                        write_chars(destination, item.token, conversion != 'c');
+                } else if (floating_field) {
+                    const auto number = scan_float(item);
+                    if (!number || !std::isfinite(*number) ||
+                        (kind == S::Float && std::abs(*number) > std::numeric_limits<float>::max()))
+                        return assigned;
+                    if (!suppressed)
+                        store(destination, {Type::scalar_type(S::Double), *number});
+                } else {
+                    const auto number = scan_integer(item, conversion);
+                    if (!number)
+                        return assigned;
+                    if (!suppressed) {
+                        const auto maximum = mask(destination.type);
+                        const auto bound = signed_field ? (maximum >> 1) + uint64_t(number->negative) : maximum;
+                        if (number->magnitude > bound)
+                            return assigned;
+                        const auto value = number->negative ? uint64_t(0) - number->magnitude : number->magnitude;
+                        store(destination, integer(value, destination.type));
+                    }
+                }
+                assigned += int(!suppressed);
+            }
+            return assigned;
+        }
+        Value invoke_stdio(std::span<const Value> args, const ImportedFunction &imported) {
+            using O = CstdOperation;
+            const auto operation = imported.operation;
+            const auto &parameters = imported.signature->parameters;
+            const auto status = [&](int result) { return integer(result); };
+            if (operation == O::Print) {
+                const auto output = format_output(args);
+                return status(std::fwrite(output.data(), 1, output.size(), stdout) == output.size() ? int(output.size()) : -1);
+            }
+            if (operation == O::PrintString || operation == O::PrintBounded) {
+                const auto buffer = format_destination(convert(args[0], parameters[0]), S::Char);
+                const bool bounded = operation == O::PrintBounded;
+                const auto capacity = bounded ? bits(convert(args[1], parameters[1])) : uint64_t(0);
+                require(capacity <= SIZE_MAX, "cstd snprintf capacity is too large");
+                if (bounded)
+                    check_buffer(buffer, static_cast<size_t>(capacity));
+                const auto output = format_output(args.subspan(bounded ? 2 : 1));
+                if (!bounded || capacity) {
+                    const auto written = bounded ? std::min(output.size(), static_cast<size_t>(capacity) - 1) : output.size();
+                    write_chars(buffer, std::string_view(output).substr(0, written), true);
+                }
+                return integer(output.size());
+            }
+            if (operation == O::ScanString) {
+                const auto text = c_string(convert(args[0], parameters[0]));
+                ScanInput input(text);
+                return status(scan(input, args.subspan(1), parameters[1]));
+            }
+            if (operation == O::Scan) {
+                ScanInput input(CstdStream{
+                    stdin, [](void *stream) { return std::fgetc(static_cast<std::FILE *>(stream)); },
+                    [](void *stream, int c) { std::ungetc(c, static_cast<std::FILE *>(stream)); }, nullptr, nullptr,
+                });
+                return status(scan(input, args, parameters[0]));
+            }
+            if (operation == O::ReadLine) {
+                const auto type = imported.signature->element;
+                const auto capacity = signed_bits(bits(convert(args[1], parameters[1])), parameters[1]);
+                if (capacity <= 0)
+                    return {type, Pointer{}};
+                require(static_cast<uint64_t>(capacity) <= limits.output_bytes, "cstd fgets input limit exceeded");
+                const auto buffer = format_destination(convert(args[0], parameters[0]), S::Char);
+                check_buffer(buffer, static_cast<size_t>(capacity));
+                const auto handle = bits(convert(args[2], parameters[2]));
+                const auto result = imported.file_access(handle, [&](CstdStream stream) {
+                    std::string line;
+                    while (line.size() < static_cast<size_t>(capacity) - 1) {
+                        tick();
+                        const int byte = stream.get(stream.context);
+                        if (byte == EOF) {
+                            if (stream.error(stream.context))
+                                return -1;
+                            break;
+                        }
+                        line += static_cast<char>(byte);
+                        if (byte == '\n')
+                            break;
+                    }
+                    if (line.empty() && capacity > 1)
+                        return -1;
+                    write_chars(buffer, line, true);
+                    return 0;
+                });
+                return {type, result == 0 ? buffer.pointer : Pointer{}};
+            }
+            const auto handle = bits(convert(args[0], parameters[0]));
+            return status(imported.file_access(handle, [&](CstdStream stream) {
+                if (operation == O::PrintFile) {
+                    const auto output = format_output(args.subspan(1));
+                    return stream.write(stream.context, output.data(), output.size()) == output.size() ? int(output.size()) : -1;
+                }
+                ScanInput input(stream);
+                return scan(input, args.subspan(1), parameters[1]);
+            }));
+        }
         Value invoke(const std::string &name, const std::vector<Value> &arguments, TypePtr signature = {}) {
             if (name == "lsprintf")
                 return print(arguments);
-            if (auto imported = imported_functions.find(name); imported != imported_functions.end() && imported->second.memory != MemoryOperation::None)
-                return invoke_memory(name, arguments, std::move(signature), imported->second);
+            if (auto imported = imported_functions.find(name); imported != imported_functions.end() && imported->second.operation != CstdOperation::None) {
+                const auto &function = imported->second;
+                if (function.operation < CstdOperation::Print)
+                    return invoke_memory(name, arguments, std::move(signature), function);
+                require(!signature || bare(signature)->equals(*function.signature), "module function prototype does not match imported signature: " + name);
+                const auto fixed = function.signature->parameters.size();
+                require(variadic(function.operation) ? arguments.size() >= fixed : arguments.size() == fixed, "wrong argument count for " + name);
+                tick();
+                return invoke_stdio(arguments, function);
+            }
             if (auto callback = callbacks.find(name); callback != callbacks.end()) {
                 require(!functions.contains(name), "native callback conflicts with C definition: " + name);
                 return invoke_native(name, arguments, callback->second, std::move(signature));
@@ -1380,6 +1663,7 @@ namespace mx {
         }
         void load(const ProgramNode &program) {
             remaining = limits.instructions;
+            configure_variadic_imports(analyzer);
             analyzer.validate(program);
             check_import_signatures(analyzer);
             install(program);
@@ -1470,6 +1754,7 @@ namespace mx {
             Parser parser(source);
             auto candidate = parser.parse_program();
             SemanticAnalyzer verification;
+            configure_variadic_imports(verification);
             verification.validate(*candidate, true);
             check_import_signatures(verification);
             require(candidate->declarations.size() >= declaration_count, "interactive declaration history changed unexpectedly");
@@ -1504,6 +1789,13 @@ namespace mx {
             for (const auto &[name, imported] : imported_functions)
                 if (auto symbol = environment.symbols().lookup(name))
                     require(symbol->kind == SemanticSymbolKind::Function && symbol->type->equals(*imported.signature), "module function prototype does not match imported signature: " + name);
+        }
+        void configure_variadic_imports(SemanticAnalyzer &environment) {
+            std::set<std::string> names;
+            for (const auto &[name, imported] : imported_functions)
+                if (variadic(imported.operation))
+                    names.insert(name);
+            environment.set_variadic_imports(std::move(names));
         }
     };
     ExecutionException::ExecutionException(const std::string &message, SourceLocation location) : std::runtime_error(SemanticException(message, location).what()), location(std::move(location)) {}
@@ -1547,10 +1839,12 @@ namespace mx {
         }
         runtime.submit(imports.declarations);
         for (auto &function : imports.functions) {
-            runtime.imported_functions.emplace(function.name, Implementation::ImportedFunction{std::move(function.signature), function.memory});
+            runtime.imported_functions.emplace(function.name, Implementation::ImportedFunction{
+                std::move(function.signature), function.operation, std::move(function.file_access)});
             if (function.callback)
                 runtime.callbacks.emplace(function.name, std::move(function.callback));
         }
+        runtime.configure_variadic_imports(runtime.analyzer);
         runtime.imported_source += "\n" + imports.declarations;
     }
     void Interpreter::register_function(const std::string &name, NativeCallback callback) {

@@ -545,7 +545,8 @@ $> cstd_strstr_index("hello", "lo")
 
 The same options work with `--run-program program.c` and `--print-result program.c`.
 To select a specific `cstd` library, pass its path to `--module`. Use `--imports`
-to override the declaration file. For formatted output, use the built-in `lsprintf`.
+to override the declaration file. Use `cstd_printf` and `cstd_scanf` for
+formatted console I/O, or `lsprintf` for formatted output without a module.
 
 - String lengths and search positions count bytes. Search functions ending in
   `_index` return a zero-based index or `-1` when the search misses.

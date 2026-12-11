@@ -3,6 +3,7 @@
 #include "MXParser/sym_tab.hpp"
 #include <memory>
 #include <optional>
+#include <set>
 #include <stdexcept>
 
 namespace mx {
@@ -57,6 +58,7 @@ namespace mx {
         friend class Interpreter;
         void validate(const ProgramNode &program, bool interactive);
         void append(const ProgramNode &program, bool interactive);
+        void set_variadic_imports(std::set<std::string> imports);
         struct Implementation;
         std::unique_ptr<Implementation> implementation;
     };

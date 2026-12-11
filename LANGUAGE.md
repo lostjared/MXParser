@@ -504,8 +504,10 @@ pointers, pointer returns, structs, variadics, and native callbacks into
 interpreted code are excluded at this shared-library boundary. Prototypes must
 match exported C ABI functions. Execution budgets cannot preempt native code.
 
-The `cstd` allocation functions are handled by the interpreter. Their pointer
-arguments and results refer to interpreter objects.
+The interpreter handles the `cstd` allocation and formatted I/O functions,
+including writable buffers and destinations. The `cstd` formatted I/O import
+prototypes allow a trailing `...`. Calls to those imports can supply additional
+scalar or object pointer arguments. [Standard library reference](StandardLibrary.md)
 
 The CLI accepts the same paired import options for `--print-result` and
 `--repl`. Inside the REPL, use `:import "library-path" "header-path"`.

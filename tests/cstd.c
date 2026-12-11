@@ -130,5 +130,47 @@ int main(void) {
     if (cstd_malloc(0) != 0 || cstd_calloc(0, 3) != 0 || cstd_calloc(4, 0) != 0 ||
         cstd_malloc(18446744073709551615UL) != 0 || cstd_calloc(9223372036854775809UL, 2) != 0)
         return 24;
+
+    char formatted[32];
+    if (cstd_printf("formatted %s %d\n", "output", 42) != 20 ||
+        cstd_sprintf(formatted, "%04d %.1f %s", 42, 2.5, "ok") != 11 ||
+        cstd_strcmp(formatted, "0042 2.5 ok") != 0 ||
+        cstd_snprintf(formatted, 4, "%s", "abcde") != 5 ||
+        cstd_strcmp(formatted, "abc") != 0 || cstd_snprintf(0, 0, "%d", 42) != 2)
+        return 25;
+
+    int parsed = 0, consumed = 0;
+    unsigned short parsed_hex = 0;
+    double fraction = 0.0;
+    if (cstd_sscanf("skip -42,0x10 2.5 END!", "%*s %d,%hx %lf %3[A-Z]%n",
+                    &parsed, &parsed_hex, &fraction, formatted, &consumed) != 4 ||
+        parsed != -42 || parsed_hex != 16 || fraction != 2.5 || consumed != 21 ||
+        cstd_strcmp(formatted, "END") != 0 ||
+        cstd_sscanf("", "%d", &parsed) != -1 ||
+        cstd_sscanf("wrong", "%d", &parsed) != 0 || parsed != -42 ||
+        cstd_sscanf("3", "%*d%d", &parsed) != -1 ||
+        cstd_sscanf("  %42", "%%%d", &parsed) != 1 || parsed != 42)
+        return 26;
+    formatted[2] = '!';
+    if (cstd_sscanf(" a", "%2c", formatted) != 1 ||
+        formatted[0] != ' ' || formatted[1] != 'a' || formatted[2] != '!' ||
+        cstd_sscanf("0x2a", "%i", &parsed) != 1 || parsed != 42)
+        return 27;
+
+    unsigned long long formatted_file = cstd_fopen("formatted.dat", "w+b");
+    char *line = cstd_malloc(32);
+    if (!formatted_file || !line ||
+        cstd_fprintf(formatted_file, "%d %s\nrest", 42, "tail") != 12 ||
+        cstd_fflush(formatted_file) != 0 || cstd_fseek(formatted_file, 0, 0) != 0)
+        return 28;
+    if (cstd_fscanf(formatted_file, "%d", &parsed) != 1 || parsed != 42 ||
+        cstd_fgets(line, 32, formatted_file) != line || cstd_strcmp(line, " tail\n") != 0 ||
+        cstd_fgets(line, 3, formatted_file) != line || cstd_strcmp(line, "re") != 0 ||
+        cstd_fgets(line, 32, formatted_file) != line || cstd_strcmp(line, "st") != 0 ||
+        cstd_fgets(line, 32, formatted_file) != 0 || cstd_strcmp(line, "st") != 0 ||
+        cstd_fclose(formatted_file) != 0 || cstd_fgets(line, 32, formatted_file) != 0 ||
+        cstd_remove("formatted.dat") != 0)
+        return 29;
+    cstd_free(line);
     return 42;
 }

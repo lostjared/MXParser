@@ -6,6 +6,7 @@
 #ifdef MXPARSER_NATIVE_MODULES
 #include <array>
 #include <cstring>
+#include <exception>
 #include <ffi.h>
 #include <filesystem>
 #include <set>
@@ -70,19 +71,48 @@ namespace mx {
             }
             throw std::runtime_error("unsupported module import type: " + type->to_string() + "; use numeric types, void results, or const char * input strings");
         }
-        MemoryOperation memory_operation(const std::string &name, const TypePtr &signature) {
-            if (name != "cstd_malloc" && name != "cstd_calloc" && name != "cstd_free")
-                return MemoryOperation::None;
+        CstdOperation cstd_operation(const std::string &name, const TypePtr &signature, bool has_ellipsis) {
+            using O = CstdOperation;
+            if (!name.starts_with("cstd_"))
+                return O::None;
             const auto size = Type::scalar_type(S::UnsignedLong);
             const auto void_type = Type::scalar_type(S::Void);
             const auto pointer = Type::pointer(void_type);
-            if (name == "cstd_malloc" && signature->equals(*Type::function(pointer, {size})))
-                return MemoryOperation::Allocate;
-            if (name == "cstd_calloc" && signature->equals(*Type::function(pointer, {size, size})))
-                return MemoryOperation::AllocateZeroed;
-            if (name == "cstd_free" && signature->equals(*Type::function(void_type, {pointer})))
-                return MemoryOperation::Free;
-            return MemoryOperation::None;
+            auto matches = [&](O operation, const TypePtr &result, std::vector<TypePtr> parameters) {
+                return has_ellipsis == variadic(operation) && signature->equals(*Type::function(result, std::move(parameters)))
+                    ? operation : O::None;
+            };
+            if (name == "cstd_malloc")
+                return matches(O::Allocate, pointer, {size});
+            if (name == "cstd_calloc")
+                return matches(O::AllocateZeroed, pointer, {size, size});
+            if (name == "cstd_free")
+                return matches(O::Free, void_type, {pointer});
+            if (!has_ellipsis && name != "cstd_fgets")
+                return O::None;
+
+            const auto number = Type::scalar_type(S::Int);
+            const auto handle = Type::scalar_type(S::UnsignedLongLong);
+            const auto character = Type::scalar_type(S::Char);
+            const auto buffer = Type::pointer(character);
+            const auto text = Type::pointer(Type::qualified(character, {.is_const = true}));
+            if (name == "cstd_printf")
+                return matches(O::Print, number, {text});
+            if (name == "cstd_sprintf")
+                return matches(O::PrintString, number, {buffer, text});
+            if (name == "cstd_snprintf")
+                return matches(O::PrintBounded, number, {buffer, size, text});
+            if (name == "cstd_fprintf")
+                return matches(O::PrintFile, number, {handle, text});
+            if (name == "cstd_scanf")
+                return matches(O::Scan, number, {text});
+            if (name == "cstd_sscanf")
+                return matches(O::ScanString, number, {text, text});
+            if (name == "cstd_fscanf")
+                return matches(O::ScanFile, number, {handle, text});
+            if (name == "cstd_fgets")
+                return matches(O::ReadLine, buffer, {buffer, number, handle});
+            return O::None;
         }
         class Module {
           public:
@@ -130,6 +160,27 @@ namespace mx {
             void *handle;
 #endif
         };
+        CstdFileAccess bind_stream_access(const std::shared_ptr<Module> &module) {
+            auto access = reinterpret_cast<CstdStreamAccess>(module->symbol("cstd_interpreter_stream"));
+            return [module, access](unsigned long long handle, const std::function<int(CstdStream)> &operation) {
+                struct Context {
+                    const std::function<int(CstdStream)> &operation;
+                    std::exception_ptr error;
+                } context{operation, {}};
+                auto status = access(handle, &context, [](void *opaque, CstdStream stream) {
+                    auto &context = *static_cast<Context *>(opaque);
+                    try {
+                        return context.operation(stream);
+                    } catch (...) {
+                        context.error = std::current_exception();
+                        return -1;
+                    }
+                });
+                if (context.error)
+                    std::rethrow_exception(context.error);
+                return status;
+            };
+        }
         struct Buffer {
             alignas(std::max_align_t) std::array<std::byte, sizeof(long double) + sizeof(ffi_arg)> data{};
             template <typename T> void put(T value) { std::memcpy(data.data(), &value, sizeof(value)); }
@@ -280,8 +331,9 @@ namespace mx {
             throw std::runtime_error("cannot open import declarations: " + declarations_path);
         Scanner scanner(file);
         std::string source;
-        size_t count = 0;
+        std::vector<bool> ellipses;
         bool declaration = false;
+        bool close_variadic = false;
         for (const auto &token : scanner.lex()) {
             mx::TOKEN_TYPE kind = token.get_type();
 	    if (kind == TOKEN_TYPE::TOKEN_NULL)
@@ -293,10 +345,21 @@ namespace mx {
                 if (word != "__import__")
                     throw ParserException("expected __import__ before each function prototype", SourceLocation::from_token(token));
                 declaration = true;
-                ++count;
+                ellipses.push_back(false);
             } else {
                 if (word == "__import__" || word == "{" || word == "}")
                     throw ParserException("expected an imported function prototype ending in ;", SourceLocation::from_token(token));
+                if (close_variadic && word != ")")
+                    throw ParserException("expected ) after ... in an import declaration", SourceLocation::from_token(token));
+                close_variadic = false;
+                if (word == "...") {
+                    if (ellipses.back() || !source.ends_with(", "))
+                        throw ParserException("expected , ... after fixed import parameters", SourceLocation::from_token(token));
+                    source.resize(source.size() - 2);
+                    ellipses.back() = true;
+                    close_variadic = true;
+                    continue;
+                }
                 source += word + " ";
                 if (word == ";") {
                     source += '\n';
@@ -304,12 +367,12 @@ namespace mx {
                 }
             }
         }
-        if (declaration || !count)
+        if (declaration || ellipses.empty())
             throw std::runtime_error("import file must contain __import__ function prototypes ending in ;");
         std::istringstream stream(source);
         Parser parser(stream);
         auto program = parser.parse_program();
-        if (program->declarations.size() != count)
+        if (program->declarations.size() != ellipses.size())
             throw std::runtime_error("use one function prototype per __import__ declaration");
         std::set<std::string> names;
         for (const auto &node : program->declarations) {
@@ -326,18 +389,22 @@ namespace mx {
         auto module = std::make_shared<Module>(module_path);
         NativeModuleImports imports;
         imports.declarations = program->to_string();
-        for (const auto &node : program->declarations) {
-            auto &function = dynamic_cast<FunctionNode &>(*node);
+        for (size_t i = 0; i < program->declarations.size(); ++i) {
+            auto &function = dynamic_cast<FunctionNode &>(*program->declarations[i]);
             auto name = function.name.get_token();
             auto signature = analyzer.symbols().lookup(name)->type;
-            const auto memory = memory_operation(name, signature);
-            if (memory != MemoryOperation::None) {
-                module->symbol("cstd_interpreter_memory");
-                imports.functions.push_back({name, signature, {}, memory});
+            const auto operation = cstd_operation(name, signature, ellipses[i]);
+            if (operation != CstdOperation::None) {
+                const bool file = operation == CstdOperation::PrintFile || operation == CstdOperation::ScanFile || operation == CstdOperation::ReadLine;
+                if (!file)
+                    module->symbol(operation >= CstdOperation::Print ? "cstd_interpreter_stream" : "cstd_interpreter_memory");
+                imports.functions.push_back({name, signature, {}, operation, file ? bind_stream_access(module) : CstdFileAccess{}});
                 continue;
             }
+            if (ellipses[i])
+                throw std::runtime_error("unsupported variadic module import: " + name);
             auto bound = std::make_shared<Function>(module, signature, name);
-            imports.functions.push_back({name, signature, [bound](const auto &arguments) { return bound->call(arguments); }});
+            imports.functions.push_back({name, signature, [bound](const auto &arguments) { return bound->call(arguments); }, CstdOperation::None, {}});
         }
         return imports;
     }

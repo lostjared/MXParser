@@ -14,6 +14,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include "stream.hpp"
 
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include <pcre2.h>
@@ -114,6 +115,21 @@ namespace {
 
 // The import loader implements these operations on the interpreter heap.
 CSTD_API void cstd_interpreter_memory(void) {}
+
+CSTD_API int cstd_interpreter_stream(Handle handle, void *context, mx::CstdStreamOperation operation) {
+    return with_file(handle, [&](std::FILE *file) {
+        mx::CstdStream stream{
+            file,
+            [](void *f) { return std::fgetc(static_cast<std::FILE *>(f)); },
+            [](void *f, int c) { std::ungetc(c, static_cast<std::FILE *>(f)); },
+            [](void *f) { return std::ferror(static_cast<std::FILE *>(f)); },
+            [](void *f, const char *data, std::size_t size) {
+                return std::fwrite(data, 1, size, static_cast<std::FILE *>(f));
+            },
+        };
+        return operation(context, stream);
+    });
+}
 
 CSTD_API unsigned int cstd_abs(int n) {
     auto magnitude = static_cast<unsigned int>(n);
@@ -319,6 +335,10 @@ CSTD_API int cstd_fputc(int c, Handle handle) {
 
 CSTD_API int cstd_fputs(const char *text, Handle handle) {
     return with_file(handle, [text](std::FILE *file) { return character_result(std::fputs(text, file)); });
+}
+
+CSTD_API int cstd_fflush(Handle handle) {
+    return with_file(handle, [](std::FILE *file) { return status_result(std::fflush(file)); });
 }
 
 CSTD_API int cstd_fseek(Handle handle, long offset, int origin) {

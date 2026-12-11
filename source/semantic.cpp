@@ -224,6 +224,7 @@ namespace mx {
         SemanticSymbolTable table;
         std::unordered_map<const ExprNode *, ExpressionInfo> facts;
         std::unordered_map<std::string, SemanticSymbolTable::Entry> external_functions;
+        std::set<std::string> variadic_imports;
         using Member = SemanticMember;
         std::unordered_map<size_t, std::vector<Member>> members;
         std::unordered_map<const Declarator *, SemanticSymbolTable::Entry> declarations;
@@ -799,18 +800,19 @@ namespace mx {
                 require(dynamic_cast<const VariableNode *>(node->callee.get()) != nullptr, where, "Only direct calls to declared functions are supported");
                 auto signature = bare(callee.type);
                 require(signature->kind == K::Function && signature->has_prototype, where, "Call requires a visible typed function prototype");
-                if (callee.symbol && callee.symbol->builtin) {
+                const bool builtin = callee.symbol && callee.symbol->builtin;
+                const auto &name = static_cast<const VariableNode &>(*node->callee).var.get_token();
+                const bool variadic = builtin || variadic_imports.contains(name);
+                if (builtin)
                     require(!node->arguments.empty(), where, "lsprintf requires a format string");
-                    assignable(signature->parameters.front(), infer(*node->arguments.front()), node->arguments.front()->location);
-                    for (size_t i = 1; i < node->arguments.size(); ++i) {
-                        auto argument = decay(infer(*node->arguments[i]).type);
-                        require(scalar(argument), node->arguments[i]->location, "lsprintf arguments must be scalar values or object pointers");
-                    }
-                } else {
-                    require(signature->parameters.size() == node->arguments.size(), where, "Function call argument count does not match prototype");
-                    for (size_t i = 0; i < node->arguments.size(); ++i)
-                        assignable(signature->parameters[i], infer(*node->arguments[i]), node->arguments[i]->location);
-                }
+                const auto fixed = signature->parameters.size();
+                require(variadic ? fixed <= node->arguments.size() : fixed == node->arguments.size(), where,
+                        "Function call argument count does not match prototype");
+                for (size_t i = 0; i < fixed; ++i)
+                    assignable(signature->parameters[i], infer(*node->arguments[i]), node->arguments[i]->location);
+                for (size_t i = fixed; i < node->arguments.size(); ++i)
+                    require(scalar(decay(infer(*node->arguments[i]).type)), node->arguments[i]->location,
+                            name + " arguments must be scalar values or object pointers");
                 result.type = bare(signature->element);
             } else if (auto node = dynamic_cast<const SubscriptNode *>(&expression)) {
                 auto left = infer(*node->base), right = infer(*node->subscript);
@@ -1106,8 +1108,13 @@ namespace mx {
     SemanticAnalyzer::~SemanticAnalyzer() = default;
     void SemanticAnalyzer::validate(const ProgramNode &program) { validate(program, false); }
     void SemanticAnalyzer::validate(const ProgramNode &program, bool interactive) {
-        implementation = std::make_unique<Implementation>();
+        auto next = std::make_unique<Implementation>();
+        next->variadic_imports = implementation->variadic_imports;
+        implementation = std::move(next);
         append(program, interactive);
+    }
+    void SemanticAnalyzer::set_variadic_imports(std::set<std::string> imports) {
+        implementation->variadic_imports = std::move(imports);
     }
     void SemanticAnalyzer::append(const ProgramNode &program, bool interactive) {
         auto previous = implementation->interactive;

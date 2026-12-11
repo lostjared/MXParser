@@ -195,6 +195,55 @@ int main(void) {
 }
 ```
 
+## Formatted I/O
+
+Load `--module cstd` to use these functions. File arguments are handles
+returned by `cstd_fopen`.
+
+| Function | What it does |
+| --- | --- |
+| `cstd_printf(format, ...)` | Writes formatted output to standard output. |
+| `cstd_fprintf(file, format, ...)` | Writes formatted output to an open file. |
+| `cstd_sprintf(buffer, format, ...)` | Writes formatted output and a terminating NUL to a writable `char` buffer. An undersized buffer raises an execution error. |
+| `cstd_snprintf(buffer, capacity, format, ...)` | Writes at most `capacity - 1` bytes plus a terminating NUL. Returns the full length, so a result of `capacity` or more indicates truncation for a nonzero capacity. With zero capacity, you can pass `0` as the buffer to compute the length. |
+| `cstd_scanf(format, ...)` | Reads formatted input from standard input and assigns through the supplied pointers. |
+| `cstd_fscanf(file, format, ...)` | Reads formatted input from an open file. |
+| `cstd_sscanf(text, format, ...)` | Reads formatted input from a NUL-terminated string. |
+
+The output functions support the same conversions, flags, field widths, and
+precisions as [`lsprintf`](LANGUAGE.md#built-in-formatted-output). Successful
+calls return a byte count excluding the NUL terminator. Stream write failures
+return `-1`.
+
+The input functions support `%d`, `%i`, `%u`, `%o`, `%x`, finite floating-point
+conversions, `%c`, `%s`, scansets such as `%[a-z]`, `%n`, and `%%`. They accept
+field widths and assignment suppression with `*`. Integer length modifiers
+include `hh`, `h`, `l`, `ll`, `j`, `z`, and `t`. Use `%f` with `float *`,
+`%lf` with `double *`, and `%Lf` with `long double *`. Wide characters,
+positional arguments, and reading pointer addresses are unsupported.
+
+Scanning returns the number of assignments made. `%n` stores the number of
+input bytes consumed and does not increment this count. A mismatch or an
+out-of-range number stops scanning. EOF or an input error before the first
+assignment returns `-1`. A scan leaves the first byte beyond a matched field
+unread. `%s` and `%[` append a NUL, so use a field width at most one less than
+the destination size. `%c` writes exactly its field width, or one byte by
+default, without appending a NUL.
+
+```c
+int main(void) {
+    int id;
+    char name[16];
+    char message[40];
+
+    if (cstd_sscanf("42 Ada", "%d %15s", &id, name) != 2)
+        return 1;
+    cstd_snprintf(message, sizeof(message), "%s has ID %d", name, id);
+    cstd_printf("%s\n", message);
+    return 0;
+}
+```
+
 ## Console
 
 Standard input and output are the streams of the ls-C process. Read into an `int` so that all byte values remain distinguishable from the `-1` sentinel.
@@ -219,6 +268,8 @@ Choose `"r"` to read an existing file, `"w"` to create or truncate a file, and `
 | `cstd_fgetc(file)` | Reads one byte as an `int`. Returns `-1` at EOF or on error. | `int byte = cstd_fgetc(file);` |
 | `cstd_fputc(c, file)` | Writes one byte. Returns the written byte value or `-1` on error. | `cstd_fputc('\n', file);` |
 | `cstd_fputs(text, file)` | Writes a string as given. It returns a nonnegative value on success or `-1` on error. | `cstd_fputs("status=ok\n", file);` |
+| `cstd_fgets(buffer, capacity, file)` | Reads up to `capacity - 1` bytes into a writable `char` buffer, includes the newline if read, and appends a NUL. Returns the buffer on success or `0` on EOF before any data, a read error, an invalid handle, or a nonpositive capacity. | `cstd_fgets(line, sizeof(line), file);` |
+| `cstd_fflush(file)` | Flushes pending output for the file. Returns `0` on success or `-1` on error. | `cstd_fflush(file);` |
 | `cstd_fseek(file, offset, origin)` | Repositions the file using origin `0` for start, `1` for current position, or `2` for end. Returns `0` on success, which also clears the EOF flag, or `-1` on failure. For text streams, use zero offsets or a position returned by `cstd_ftell` with origin `0`. | `cstd_fseek(file, 0, 0);` |
 | `cstd_ftell(file)` | Returns the current position as a `long` or `-1` on error. For binary streams this is a byte offset. For text streams use it as a position to seek back to. | `long saved = cstd_ftell(file);` |
 | `cstd_feof(file)` | Returns `1` after a read encounters EOF, `0` if the EOF flag is clear, or `-1` for an invalid handle. | `if (cstd_feof(file) == 1) cstd_puts("End of file");` |

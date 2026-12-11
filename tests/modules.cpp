@@ -139,12 +139,26 @@ int main(int argc, char **argv) {
         attempt("__import__ int module_spare(void), other(void);", "one function prototype");
         attempt("__import__ int module_spare(void); __import__ int module_spare(void);", "duplicate module import");
         attempt("__import__ int module_spare(int *p);", "unsupported module import type");
+        attempt("__import__ int module_spare(int n, ...);", "unsupported variadic module import");
         auto valid = write("spare.ls-h", "__import__ int module_spare(void);");
         rejects([&] { interpreter.import_module(module + ".missing", valid); }, "cannot load module");
         rejects([&] { interpreter.import_module(module, valid + ".missing"); }, "cannot open import declarations");
         interpreter.import_module(module, valid);
         value(interpreter, "module_spare()", "42");
         check_memory(argv[3], argv[4]);
+        mx::Interpreter formatted;
+        formatted.import_module(argv[3], argv[4]);
+        formatted.submit("char buffer[3] = \"ok\";");
+        formatted.submit("int output = 12;");
+        rejects([&] { formatted.submit("cstd_sprintf(buffer, \"%s\", \"long\");"); }, "buffer is too small");
+        rejects([&] { formatted.submit("cstd_snprintf(buffer, 4, \"%s\", \"x\");"); }, "buffer is too small");
+        rejects([&] { formatted.submit("cstd_sscanf(\"long\", \"%s\", buffer);"); }, "buffer is too small");
+        rejects([&] { formatted.submit("cstd_sscanf(\"10\", \"%d\", buffer);"); }, "destination type");
+        rejects([&] { formatted.submit("cstd_sscanf(\"10\", \"%d\");"); }, "too few destination");
+        rejects([&] { formatted.submit("cstd_sprintf((char *)\"ok\", \"x\");"); }, "read-only");
+        value(formatted, "cstd_strcmp(buffer, \"ok\")", "0");
+        value(formatted, "cstd_sscanf(\"2147483648\", \"%d\", &output)", "0");
+        value(formatted, "output", "12");
     } catch (const std::exception &error) {
         check(false, error.what());
     }
