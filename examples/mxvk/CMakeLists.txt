@@ -5,10 +5,10 @@ endif()
 
 set(EXAMPLES OFF)
 set(PYTHON_MODULE OFF)
-set(WITH_CUDA OFF CACHE STRING "MXVK CUDA support (AUTO, ON, OFF)")
+set(WITH_CUDA AUTO CACHE STRING "MXVK CUDA support (AUTO, ON, OFF)")
 set(WITH_EIGEN OFF CACHE STRING "MXVK Eigen support (AUTO, ON, OFF)")
-set(WITH_MXWRITE OFF CACHE STRING "MXVK video writer support (AUTO, ON, OFF)")
-set(WITH_MIXER OFF CACHE STRING "MXVK audio support (AUTO, ON, OFF)")
+set(WITH_MXWRITE AUTO CACHE STRING "MXVK video writer support (AUTO, ON, OFF)")
+set(WITH_MIXER AUTO CACHE STRING "MXVK audio support (AUTO, ON, OFF)")
 add_subdirectory("${MXVK_SOURCE_DIR}" engine EXCLUDE_FROM_ALL)
 
 add_library(ls-mxvk SHARED mxvk.cpp)
@@ -24,3 +24,20 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 target_link_libraries(ls-mxvk PRIVATE mxvk::mxvk)
 mxparser_warnings(ls-mxvk)
+
+set(mxvk_assets_target_dir "$<TARGET_FILE_DIR:ls-mxvk>/data")
+add_custom_target(ls-mxvk-assets
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${mxvk_assets_target_dir}"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${MXVK_SOURCE_DIR}/mxvk/data/default.ttf"
+        "${mxvk_assets_target_dir}/default.ttf"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_BINARY_DIR}/engine/mxvk/shaders"
+        "${mxvk_assets_target_dir}"
+    DEPENDS ls-mxvk
+    VERBATIM)
+add_dependencies(ls-mxvk-assets mxvk_shaders)
+install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/engine/mxvk/shaders/"
+    DESTINATION ${CMAKE_INSTALL_BINDIR}/data
+    FILES_MATCHING PATTERN "*.spv")
+install(FILES "${MXVK_SOURCE_DIR}/mxvk/data/default.ttf" DESTINATION ${CMAKE_INSTALL_BINDIR}/data)

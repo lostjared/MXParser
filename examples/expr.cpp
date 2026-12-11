@@ -432,7 +432,7 @@ int main(int argc, char **argv) {
                     [](auto value) {
                         using T = decltype(value);
                         if constexpr (!std::is_same_v<T, std::monostate>)
-                            std::cout << "Result: " << value << '\n';
+                            std::cout << "Result: " << value << std::endl;
                     },
                     result);
             }

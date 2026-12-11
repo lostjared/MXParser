@@ -134,6 +134,7 @@ if(WITH_SDL3_DEMO)
 endif()
 if(WITH_MXVK_DEMO)
     ls_c_module(ls-mxvk examples/mxvk/mxvk.ls-h)
+    add_dependencies(ls-c ls-mxvk-assets)
     add_custom_target(run-mxvk
         COMMAND $<TARGET_FILE:ls-c> --module mxvk
             --print-result "${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/demo.c"
@@ -228,6 +229,15 @@ install(FILES cmake/FindLibFFI.cmake DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/m
 
 include(CTest)
 if(BUILD_TESTING)
+    if(WITH_MXVK_DEMO)
+        add_test(NAME mxvk-cli COMMAND ls-c --module mxvk -e "mxvk_running() == 0 && mxvk_pixel(0, 0) == -1 && mxvk_sprite_destroy(1) == 0")
+        set_tests_properties(mxvk-cli PROPERTIES PASS_REGULAR_EXPRESSION "^1" TIMEOUT 15)
+        add_test(NAME mxvk-headless COMMAND ls-c --module mxvk --print-result
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/mxvk.c" --
+            "$<TARGET_FILE_DIR:ls-c>/data/default.ttf" "${CMAKE_CURRENT_BINARY_DIR}/mxvk-test.png")
+        set_tests_properties(mxvk-headless PROPERTIES PASS_REGULAR_EXPRESSION "Result: 0"
+            SKIP_REGULAR_EXPRESSION "Result: 77" ENVIRONMENT "SDL_VIDEODRIVER=dummy" TIMEOUT 30)
+    endif()
     if(WITH_SDL3_DEMO)
         add_executable(columns-tests tests/columns.cpp)
         target_link_libraries(columns-tests PRIVATE mxparser SDL3::SDL3)

@@ -1,8 +1,9 @@
 # MXVK graphics module for ls-c
 
-An LS-C program opens one MXVK window, sets its clear color, and advances the
-event and render loop one frame at a time. The demo animates the clear color for
-240 frames. Escape or the window close button ends it early.
+An ls-c program can open one MXVK window or a surface-free Vulkan renderer. It
+can draw sprites, text, and 3D models, use SPIR-V shaders, and capture rendered
+frames. The window demo animates the clear color for 240 frames. Escape or the
+window close button ends it early.
 
 With MXVK checked out at `../MXVK`, configure from the MXParser root:
 
@@ -16,6 +17,14 @@ requires the MXVK development dependencies (SDL3, SDL3_ttf, Vulkan 1.4, `glslc`,
 GLM, libpng, and zlib). Running the demo requires a graphical session and a
 working Vulkan driver.
 
+CUDA interop defaults to `-DWITH_CUDA=AUTO` and uses the CUDA toolkit and
+OpenCV when both are found. Use `-DCV=ON` for OpenCV camera and video input.
+Audio and recording default to `-DWITH_MIXER=AUTO` and
+`-DWITH_MXWRITE=AUTO`, which look for SDL3_mixer and FFmpeg development
+packages. The latter uses pkg-config for MXVK's FFmpeg discovery. An existing
+build can switch cached `OFF` settings back to `AUTO`. On Windows, the
+runtime DLLs for enabled dependencies must be available to ls-c.
+
 The Linux build places `libls-mxvk.so` and `mxvk.ls-h` beside `ls-c`. Load the
 module by name to run any program using the imports:
 
@@ -23,13 +32,43 @@ module by name to run any program using the imports:
 ./build/mxvk-demo/ls-c --module mxvk --print-result examples/mxvk/demo.c
 ```
 
-| Function | Behavior |
-| --- | --- |
-| `mxvk_open(title, width, height)` | Opens the window with vsync. Returns `1` on success or `0` on failure. |
-| `mxvk_clear_color(r, g, b, a)` | Sets the color for subsequent frames. Each channel is an integer from 0 to 255. Returns `1` on success or `0` on failure. |
-| `mxvk_present()` | Processes window events and renders one frame when the window is ready. Returns `1` while running, `0` on a close request, or `-1` on error. |
-| `mxvk_running()` | Returns `1` while the open window is running, otherwise `0`. |
-| `mxvk_close()` | Releases the window and renderer. Safe to call again after cleanup. |
+## API
 
-Call these functions on the main thread. After `mxvk_present()` reports a
-close request or an error, call `mxvk_close()` before opening another window.
+The full signatures are in [mxvk.ls-h](mxvk.ls-h). Call the API from the
+main thread. Open a renderer before creating resources, queue drawing for each
+frame, and call `mxvk_present()` to process events and render. It returns
+`1` while running, `0` after a close request, or `-1` on error.
+`mxvk_close()` releases the renderer and its resources and is safe to repeat.
+Sprite, model, and capture functions return positive handles on creation and
+`0` on failure. A destroyed handle stays invalid after reopening.
+
+| Feature | Functions and behavior |
+| --- | --- |
+| Renderer | `mxvk_open` opens a resizable vsynced window. `mxvk_open_window` accepts fullscreen and vsync flags. `mxvk_open_headless` renders without a display. Set the clear color with 0–255 RGBA channels. `mxvk_width` and `mxvk_height` report the render extent after targets have been created. `mxvk_render_size` changes the headless extent or requests a fixed render extent for windowed post-processing. |
+| Input | After presenting, `mxvk_key` and `mxvk_mouse_button` return and consume the most recent press. `mxvk_key_down` queries SDL keycode state. `mxvk_mouse_x` and `mxvk_mouse_y` report the pointer position. Gamepad buttons and axes use SDL3's mapped indices and axis values. |
+| 2D sprites | Load PNGs with `mxvk_sprite_load` or allocate a texture with `mxvk_sprite_create`. Pass empty shader paths for the built-in pipeline. Draw into a rectangle or with scale and rotation in radians. Fill a texture with one color or upload an RGBA8 image as eight hex digits per pixel in row order, with no prefix or separators. |
+| Text | Set a TTF font with `mxvk_font`, measure UTF-8 text with `mxvk_text_width` and `mxvk_text_height`, and queue it with `mxvk_text`. The preview text API draws a window overlay excluded from frame readback. Builds and installs include a font alongside the default SPIR-V shaders in the executable's `data` directory. |
+| 3D | Set a Y-up perspective camera with `mxvk_camera`, using degrees for its field of view. Billboard sprites use `mxvk_sprite3d_*` and accept empty shader paths for the default shaders. `mxvk_model_load` accepts MXVK mesh formats such as OBJ and MXMOD plus two compatible SPIR-V model shaders and optional texture paths. `mxvk_model_draw` submits one transform per model per frame, with rotations in radians. |
+| Shaders | Set per-draw shader parameters with `mxvk_sprite_params` or attach a full-frame fragment shader with `mxvk_post_shader`. `mxvk_post_params`, `mxvk_post_time`, and `mxvk_post_clear` control that effect. Use SPIR-V shaders that match MXVK's sprite, model, or post-processing interface as appropriate. |
+| Readback | `mxvk_snapshot` saves a rendered frame as PNG. With readback enabled, `mxvk_pixel` returns the latest available pixel as `0xRRGGBBAA` or `-1` if unavailable or out of bounds. Readback is enabled by default in headless mode. Windowed readback may lag the current frame. |
+| Capture | With `mxvk_has_capture()` true, open a video file or camera, then use `mxvk_capture_read` to upload its next frame into a sprite. A return of `0` means that no frame was read. `mxvk_capture_get` accepts OpenCV `CAP_PROP_*` IDs. MXVK selects the CUDA path when the device and image support it. `mxvk_has_cuda()` reports build support. |
+| Audio | With `mxvk_has_audio()` true, use `mxvk_audio_load` and `mxvk_audio_play` with a matching music flag. IDs and playback results are nonnegative on success. A loop count of `0` plays once, and `-1` loops. |
+| Recording | With `mxvk_has_recording()` true, start with an output path, frame rate, and an FFmpeg encoder name or an empty string for automatic selection. Keep the render size fixed until `mxvk_record_stop` finalizes the file. Closing the renderer also finalizes an active recording. |
+
+## Render a PNG without opening a window
+
+```c
+int main(void) {
+    if (!mxvk_open_headless(320, 180))
+        return 1;
+    mxvk_clear_color(24, 32, 64, 255);
+    int sprite = mxvk_sprite_create(1, 1, "", "");
+    int ok = sprite && mxvk_sprite_fill(sprite, 255, 130, 40, 255)
+        && mxvk_sprite_draw(sprite, 40, 40, 120, 80)
+        && mxvk_present() == 1 && mxvk_snapshot("frame.png");
+    mxvk_close();
+    return ok ? 0 : 1;
+}
+```
+
+Save the example as `frame.c` and run `ls-c --module mxvk --print-result frame.c`.

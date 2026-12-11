@@ -582,8 +582,9 @@ checks when converting interpreter values. Interpreter instruction limits and
 Ctrl-C polling apply to interpreted execution; native calls run until they return.
 Calls use [libffi's runtime calling interface](https://github.com/libffi/libffi/blob/master/doc/libffi.texi).
 
-The optional [MXVK module](examples/mxvk/README.md) lets an `ls-c` program open a
-Vulkan window and drive its frame loop through shared-library imports.
+The optional [MXVK module](examples/mxvk/README.md) brings windowed and headless
+Vulkan rendering to `ls-c` programs, with sprites, text, 3D models, shaders,
+frame readback, and optional audio and video features.
 
 ### cstd standard library module
 
