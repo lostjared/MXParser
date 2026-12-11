@@ -1,10 +1,10 @@
 # ls-C standard library
 
-`cstd` iteration 1 gives ls-C programs access to 66 functions backed by the host C runtime. It provides math, character classification, string inspection, numeric conversion, console and file I/O, and time. The `cstd_` prefix is part of each function name.
+`cstd` provides math, character classification, string inspection, regular expressions, numeric conversion, console and file I/O, and time. The `cstd_` prefix is part of each function name.
 
 ## Load the module
 
-From the repository root, build with native imports enabled. `--module cstd`
+Install the 8-bit PCRE2 development library (10.30 or newer), then build from the repository root with native imports enabled. `--module cstd`
 finds the shared library and [its import declarations](modules/cstd/cstd.ls-h)
 automatically, including when you run the installed `ls-c` from another directory.
 
@@ -91,6 +91,69 @@ The numeric conversions skip leading whitespace and parse the initial portion of
 | `cstd_strtoll(text, base)` | Parses a signed `long long` using the given base. | `cstd_strtoll("-2a", 16)` → `-42` |
 | `cstd_strtoull(text, base)` | Parses an `unsigned long long`. Check for a leading minus if the field must reject negative input, since the C conversion accepts a sign. | `cstd_strtoull("101010", 2)` → `42` |
 | `cstd_strtod(text)` | Parses a `double` using the host C locale's numeric conventions. | `cstd_strtod("2.5ms")` → `2.5` in the C locale. |
+
+## Regular expressions
+
+Patterns use PCRE2 syntax, including named groups, lookaround, backreferences, and inline options such as `(?i)` for case-insensitive matching. Pass NUL-terminated strings in `text, pattern` order, with no pattern delimiters. Double pattern backslashes inside ls-C string literals, as in `"\\d+"`. [PCRE2 syntax reference](https://www.pcre.org/current/doc/html/pcre2pattern.html)
+
+Matching uses bytes by default. Start a pattern with `(*UTF)` for UTF-8 input and add `(*UCP)` to make classes such as `\w` use Unicode character properties. Offsets and lengths always count bytes. In UTF-8 mode, pass a code point boundary as the starting offset.
+
+### Function signatures
+
+`--module cstd` loads these declarations automatically.
+
+```c
+__import__ int cstd_regex_match(const char *text, const char *pattern);
+__import__ long long cstd_regex_search(const char *text, const char *pattern);
+__import__ long long cstd_regex_capture(const char *text, const char *pattern, long long offset);
+__import__ int cstd_regex_group_count(long long handle);
+__import__ long long cstd_regex_group_start(long long handle, int group);
+__import__ long long cstd_regex_group_length(long long handle, int group);
+__import__ int cstd_regex_group_index(long long handle, const char *name);
+__import__ int cstd_regex_close(long long handle);
+```
+
+| Function | What it returns |
+| --- | --- |
+| `cstd_regex_match(text, pattern)` | `1` when the pattern matches the entire input, `0` when it misses, or `-1` on error. |
+| `cstd_regex_search(text, pattern)` | The zero-based byte offset of the first match, `-1` when it misses, or `-2` on error. |
+| `cstd_regex_capture(text, pattern, offset)` | A positive `long long` handle for the first match at or after the given offset, `0` when it misses, or `-1` on error. Use `0` to search from the beginning. |
+| `cstd_regex_group_count(handle)` | The number of capture groups declared by the pattern, excluding group `0`, or `-1` for an invalid handle. |
+| `cstd_regex_group_start(handle, group)` | The group's zero-based byte offset in the original input. |
+| `cstd_regex_group_length(handle, group)` | The group's length in bytes, including `0` for a participating group that matched an empty string. |
+| `cstd_regex_group_index(handle, name)` | The number of the first participating group with that name. |
+| `cstd_regex_close(handle)` | `0` after freeing a capture handle, or `-1` for an invalid or closed handle. |
+
+Group `0` is the whole match. The group start, length, and index functions return `-1` for an invalid handle or when the requested group is absent from the match. Matching errors include invalid patterns, invalid offsets, and PCRE2 resource limit errors.
+
+To find subsequent non-overlapping matches, pass the previous group `0` start plus its length as the next offset. After an empty match, advance by one byte in byte mode or one code point in UTF-8 mode. Stop if the empty match was at the end of the string. Close each capture handle after reading its groups.
+
+### Examples
+
+```sh
+ls-c --module cstd -e 'cstd_regex_match("200", "\\d+")'          # 1
+ls-c --module cstd -e 'cstd_regex_search("status=200", "\\d+")'  # 7
+```
+
+This program prints the text captured by the named group `code`.
+
+```c
+int main(void) {
+    const char *text = "status=200";
+    long long match = cstd_regex_capture(text, "status=(?<code>\\d+)", 0);
+    if (match <= 0)
+        return 1;
+
+    int code = cstd_regex_group_index(match, "code");
+    long long start = cstd_regex_group_start(match, code);
+    long long length = cstd_regex_group_length(match, code);
+    cstd_regex_close(match);
+    for (long long i = 0; i < length; ++i)
+        cstd_putchar(text[start + i]);
+    cstd_putchar('\n');
+    return 0;
+}
+```
 
 ## Console
 

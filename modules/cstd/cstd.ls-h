@@ -1,4 +1,4 @@
-// Iteration 1. Load this header with the cstd shared library.
+// Load this header with the cstd shared library.
 
 // Math
 __import__ unsigned int cstd_abs(int n);
@@ -54,6 +54,16 @@ __import__ unsigned long long cstd_strcspn(const char *text, const char *reject)
 __import__ long long cstd_strtoll(const char *text, int base);
 __import__ unsigned long long cstd_strtoull(const char *text, int base);
 __import__ double cstd_strtod(const char *text);
+
+// Regular expressions
+__import__ int cstd_regex_match(const char *text, const char *pattern);
+__import__ long long cstd_regex_search(const char *text, const char *pattern);
+__import__ long long cstd_regex_capture(const char *text, const char *pattern, long long offset);
+__import__ int cstd_regex_group_count(long long handle);
+__import__ long long cstd_regex_group_start(long long handle, int group);
+__import__ long long cstd_regex_group_length(long long handle, int group);
+__import__ int cstd_regex_group_index(long long handle, const char *name);
+__import__ int cstd_regex_close(long long handle);
 
 // Console
 __import__ int cstd_getchar(void);

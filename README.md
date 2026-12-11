@@ -7,18 +7,88 @@ behavior, examples, and limitations.
 
 ## Requirements
 
-- A C++23 toolchain with standard library support for `std::generator` (`<generator>`)
-- Installed MXLex libraries and headers with coroutine-based `Scanner::lex()`
-- Pcons through [uv](https://docs.astral.sh/uv/), or CMake 3.10+
-- GNU Readline development headers/library on Unix-like systems (`readline-devel`
-  or `libreadline-dev`); Windows uses its native console API and needs no Readline
-- libffi development headers/library for native module imports (`libffi-devel`
-  or `libffi-dev`). Disable this feature with CMake `-DWITH_NATIVE_MODULES=OFF`
-  or Pcons `WITH_NATIVE_MODULES=0` if it is not needed.
+- A C++23 compiler and standard library with `std::generator` (`<generator>`),
+  such as GCC 14 or newer with libstdc++. [GCC 14 release notes](https://gcc.gnu.org/gcc-14/changes.html)
+- Installed MXLex headers and library with coroutine-based `Scanner::lex()`.
+  [MXLex repository](https://github.com/lostjared/MXLex)
+- CMake 3.20 or newer with Make or Ninja, or Pcons 0.24 or newer with Python
+  3.11 or newer and Ninja for the Pcons commands below. `uvx` runs Pcons on
+  demand. [CMake C++ standard support](https://cmake.org/cmake/help/latest/prop_tgt/CXX_STANDARD.html), [Pcons package](https://pypi.org/project/pcons/)
+- GNU Readline development files for `ls-c` on Unix-like systems. Windows
+  uses its native console API.
+- libffi development files for native imports and 8-bit PCRE2 development
+  files (10.30 or newer) for `cstd`. Native modules are enabled by default.
+  Use `-DWITH_NATIVE_MODULES=OFF` with CMake or `WITH_NATIVE_MODULES=0` with
+  Pcons to build without them.
+- `pkg-config` (or `pkgconf`) for Pcons dependency discovery and for CMake
+  builds that find PCRE2 through its `pkg-config` metadata.
+- Python 3 and a C compiler for the Unix terminal and C99 comparison tests,
+  respectively.
+- SDL3 development files (3.2 or newer) for the optional graphics demo. Enable
+  it in CMake with `-DWITH_SDL3_DEMO=ON`.
 
 MXParser consumes installed dependencies and does not require their source
 repositories to be adjacent to the MXParser checkout. Standard prefixes such
 as `/usr` and `/usr/local` are searched automatically.
+
+### Debian 13 (Trixie)
+
+Install the default CMake build dependencies, including native imports and
+`cstd`. Debian 13 provides GCC 14 as its default compiler. [Debian g++ package](https://packages.debian.org/trixie/g%2B%2B)
+
+```bash
+sudo apt update
+sudo apt install build-essential cmake git pkgconf python3 libreadline-dev libffi-dev libpcre2-dev
+```
+
+For the Pcons build, install Ninja and `uv`. Open a new terminal after
+`pipx ensurepath` so `uvx` is on your `PATH`. [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/)
+
+```bash
+sudo apt install ninja-build pipx
+pipx install uv
+pipx ensurepath
+```
+
+For the optional graphics demo, install SDL3. [Debian SDL3 package](https://packages.debian.org/trixie/libsdl3-dev)
+
+```bash
+sudo apt install libsdl3-dev
+```
+
+### Arch Linux
+
+Install the default CMake build dependencies. `base-devel` supplies GCC,
+Make, and `pkgconf`. [Arch base-devel package](https://archlinux.org/packages/core/any/base-devel/)
+
+```bash
+sudo pacman -Syu --needed base-devel cmake git python readline libffi pcre2
+```
+
+For the Pcons build, install Ninja and `uv`. [Arch uv package](https://archlinux.org/packages/extra/x86_64/uv/)
+
+```bash
+sudo pacman -S --needed ninja uv
+```
+
+For the optional graphics demo, install SDL3. [Arch SDL3 package](https://archlinux.org/packages/extra/x86_64/sdl3/)
+
+```bash
+sudo pacman -S --needed sdl3
+```
+
+### Install MXLex
+
+On either distro, run these commands from the MXParser checkout to build and
+install MXLex under `/usr/local`. If you already have an MXLex checkout, use
+its path and skip the clone.
+
+```bash
+git clone https://github.com/lostjared/MXLex.git ../MXLex
+cmake -S ../MXLex -B ../MXLex/build/cmake -DCMAKE_INSTALL_PREFIX=/usr/local
+cmake --build ../MXLex/build/cmake --parallel
+sudo cmake --install ../MXLex/build/cmake
+```
 
 ## Building with Pcons
 
@@ -448,10 +518,11 @@ Calls use [libffi's runtime calling interface](https://github.com/libffi/libffi/
 
 ### cstd standard library module
 
-Iteration 1 exposes 66 functions backed by the host C runtime, covering math,
-character classification and case conversion, string inspection, numeric
-conversion, console and file I/O, and time. The exports use the `cstd_` prefix.
-See [cstd.ls-h](modules/cstd/cstd.ls-h) for the signatures.
+`cstd` provides math, character classification and case conversion, string
+inspection, PCRE2 regular expressions, numeric conversion, console and file
+I/O, and time. The exports use the `cstd_` prefix. See the
+[standard library reference](StandardLibrary.md) and the
+[import declarations](modules/cstd/cstd.ls-h).
 
 Both build systems build `cstd` when native modules are enabled. The installed
 `ls-c` goes in `bin`, and `cstd.ls-h` goes in `share/ls-c` by default. Use

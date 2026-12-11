@@ -39,5 +39,56 @@ int main(void) {
     if (reopened == 0 || reopened == file || cstd_fgetc(reopened) != 'C' ||
         cstd_fclose(reopened) != 0 || cstd_remove("renamed.dat") != 0)
         return 11;
+
+    if (cstd_regex_match("AB-42", "(?i)[a-z]+-\\d+") != 1 ||
+        cstd_regex_match("xx AB-42", "(?i)[a-z]+-\\d+") != 0 ||
+        cstd_regex_match("ab", "a|ab") != 1 ||
+        cstd_regex_match("ab\n", "ab$") != 0 ||
+        cstd_regex_match("book", "bo+?k") != 1 ||
+        cstd_regex_match("go-go", "(\\w+)-\\1") != 1 ||
+        cstd_regex_match("", "") != 1 || cstd_regex_match("abc", "(") != -1)
+        return 12;
+    if (cstd_regex_search("a:12", "(?<=:)\\d+(?!\\w)") != 2 ||
+        cstd_regex_search("ab\nCD", "(?m)^[A-Z]+$") != 3 ||
+        cstd_regex_search("ERROR", "^[A-Z]+$") != 0 ||
+        cstd_regex_search("abc", "z") != -1 || cstd_regex_search("abc", "[") != -2)
+        return 13;
+
+    const char *text = "a=42 b=";
+    const char *pattern = "(?<key>[a-z])=(?<value>\\d*)(!)?";
+    long long capture = cstd_regex_capture(text, pattern, 0);
+    int key = cstd_regex_group_index(capture, "key");
+    int value = cstd_regex_group_index(capture, "value");
+    if (capture <= 0 || cstd_regex_group_count(capture) != 3 || key != 1 || value != 2 ||
+        cstd_regex_group_start(capture, 0) != 0 || cstd_regex_group_length(capture, 0) != 4 ||
+        cstd_regex_group_start(capture, key) != 0 ||
+        cstd_regex_group_start(capture, value) != 2 || cstd_regex_group_length(capture, value) != 2 ||
+        cstd_regex_group_start(capture, 3) != -1 || cstd_regex_group_length(capture, 3) != -1 ||
+        cstd_regex_group_index(capture, "missing") != -1)
+        return 14;
+
+    long long next = cstd_regex_capture(text, pattern, 4);
+    if (next <= 0 || next == capture || cstd_regex_group_start(next, 0) != 5 ||
+        text[cstd_regex_group_start(next, key)] != 'b' ||
+        cstd_regex_group_start(next, value) != 7 || cstd_regex_group_length(next, value) != 0 ||
+        cstd_regex_group_start(next, 4) != -1 || cstd_regex_group_length(next, -1) != -1 ||
+        cstd_regex_group_start(capture, value) != 2)
+        return 15;
+    if (cstd_regex_close(capture) != 0 || cstd_regex_close(capture) != -1 ||
+        cstd_regex_group_count(capture) != -1 || cstd_regex_group_start(capture, 0) != -1 ||
+        cstd_regex_close(next) != 0 || cstd_regex_capture(text, pattern, 7) != 0 ||
+        cstd_regex_capture(text, pattern, 8) != -1 || cstd_regex_capture(text, pattern, -1) != -1 ||
+        cstd_regex_capture(text, "(", 0) != -1)
+        return 16;
+
+    long long utf = cstd_regex_capture("é Ω", "(*UTF)(*UCP)(\\p{Greek}+)", 2);
+    if (utf <= 0 || cstd_regex_group_start(utf, 1) != 3 ||
+        cstd_regex_group_length(utf, 1) != 2 || cstd_regex_close(utf) != 0 ||
+        cstd_regex_capture("é", "(*UTF).", 1) != -1)
+        return 17;
+    long long duplicate = cstd_regex_capture("b", "(?J)(?<letter>a)|(?<letter>b)", 0);
+    if (duplicate <= 0 || cstd_regex_group_index(duplicate, "letter") != 2 ||
+        cstd_regex_group_start(duplicate, 1) != -1 || cstd_regex_close(duplicate) != 0)
+        return 18;
     return 42;
 }

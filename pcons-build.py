@@ -126,6 +126,7 @@ if native_modules:
 
     cstd_dir = project_dir / "modules" / "cstd"
     cstd = project.SharedLibrary("cstd", env, sources=[cstd_dir / "cstd.cpp"])
+    cstd.link(project.find_package("libpcre2-8", version=">=10.30", required=True))
     cstd.depends(project.Install(project.build_dir, [cstd_dir / "cstd.ls-h"], no_prefix=True))
     if platform.is_linux:
         cstd.link(ImportedTarget.from_package(PackageDescription(name="pthread", libraries=["pthread"])))

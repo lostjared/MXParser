@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
@@ -11,6 +12,11 @@
 #include <mutex>
 #include <new>
 #include <string_view>
+#include <utility>
+#include <vector>
+
+#define PCRE2_CODE_UNIT_WIDTH 8
+#include <pcre2.h>
 
 #ifdef _WIN32
 #define CSTD_API extern "C" __declspec(dllexport)
@@ -35,6 +41,63 @@ namespace {
         const std::lock_guard lock(files_mutex);
         auto file = files.find(handle);
         return file == files.end() ? -1 : operation(file->second.get());
+    }
+
+    using RegexCode = std::unique_ptr<pcre2_code, decltype(&pcre2_code_free)>;
+    using RegexData = std::unique_ptr<pcre2_match_data, decltype(&pcre2_match_data_free)>;
+
+    struct RegexMatch {
+        RegexCode code{nullptr, pcre2_code_free};
+        RegexData data{nullptr, pcre2_match_data_free};
+        int result = PCRE2_ERROR_NULL;
+    };
+
+    RegexMatch regex_match(const char *text, const char *pattern, long long offset, std::uint32_t options) {
+        RegexMatch match;
+        if (!text || !pattern || !std::in_range<PCRE2_SIZE>(offset))
+            return match;
+
+        const auto size = std::strlen(text);
+        if (!std::in_range<long long>(size) || static_cast<PCRE2_SIZE>(offset) > size)
+            return match;
+
+        int error;
+        PCRE2_SIZE error_offset;
+        match.code.reset(pcre2_compile(reinterpret_cast<PCRE2_SPTR>(pattern), PCRE2_ZERO_TERMINATED,
+                                      0, &error, &error_offset, nullptr));
+        if (!match.code)
+            return match;
+        match.data.reset(pcre2_match_data_create_from_pattern(match.code.get(), nullptr));
+        if (!match.data)
+            return match;
+
+        match.result = pcre2_match(match.code.get(), reinterpret_cast<PCRE2_SPTR>(text), size,
+                                   static_cast<PCRE2_SIZE>(offset), options, match.data.get(), nullptr);
+        return match;
+    }
+
+    struct RegexCapture {
+        RegexCode code;
+        std::vector<PCRE2_SIZE> offsets;
+        int group_count;
+
+        const PCRE2_SIZE *group_offsets(int group) const {
+            if (group < 0 || static_cast<std::size_t>(group) >= offsets.size() / 2)
+                return nullptr;
+            const auto *pair = offsets.data() + 2 * group;
+            return pair[0] != PCRE2_UNSET && pair[0] <= pair[1] ? pair : nullptr;
+        }
+    };
+
+    std::mutex captures_mutex;
+    std::map<long long, RegexCapture> captures;
+    Handle next_capture = 1;
+
+    template <typename Operation>
+    auto with_capture(long long handle, Operation operation) {
+        const std::lock_guard lock(captures_mutex);
+        auto capture = captures.find(handle);
+        return capture == captures.end() ? -1 : operation(capture->second);
     }
 
     int ctype_input(int c) { return c == -1 ? EOF : static_cast<unsigned char>(c); }
@@ -129,6 +192,83 @@ CSTD_API unsigned long long cstd_strtoull(const char *text, int base) {
 }
 
 CSTD_API double cstd_strtod(const char *text) { return std::strtod(text, nullptr); }
+
+CSTD_API int cstd_regex_match(const char *text, const char *pattern) {
+    const auto match = regex_match(text, pattern, 0, PCRE2_ANCHORED | PCRE2_ENDANCHORED);
+    if (match.result < 0)
+        return match.result == PCRE2_ERROR_NOMATCH ? 0 : -1;
+    return 1;
+}
+
+CSTD_API long long cstd_regex_search(const char *text, const char *pattern) {
+    const auto match = regex_match(text, pattern, 0, 0);
+    if (match.result < 0)
+        return match.result == PCRE2_ERROR_NOMATCH ? -1 : -2;
+    return static_cast<long long>(pcre2_get_ovector_pointer(match.data.get())[0]);
+}
+
+CSTD_API long long cstd_regex_capture(const char *text, const char *pattern, long long offset) {
+    auto match = regex_match(text, pattern, offset, 0);
+    if (match.result <= 0)
+        return match.result == PCRE2_ERROR_NOMATCH ? 0 : -1;
+
+    const auto *offsets = pcre2_get_ovector_pointer(match.data.get());
+    const int group_count = pcre2_get_ovector_count(match.data.get()) - 1;
+    try {
+        // Native input strings are temporary. Keep only the byte offsets and pattern.
+        RegexCapture capture{std::move(match.code), {offsets, offsets + 2 * match.result}, group_count};
+        const std::lock_guard lock(captures_mutex);
+        if (!std::in_range<long long>(next_capture))
+            return -1;
+        const auto handle = static_cast<long long>(next_capture);
+        captures.try_emplace(handle, std::move(capture));
+        ++next_capture;
+        return handle;
+    } catch (const std::bad_alloc &) {
+        return -1;
+    }
+}
+
+CSTD_API int cstd_regex_group_count(long long handle) {
+    return with_capture(handle, [](const RegexCapture &capture) { return capture.group_count; });
+}
+
+CSTD_API long long cstd_regex_group_start(long long handle, int group) {
+    return with_capture(handle, [group](const RegexCapture &capture) -> long long {
+        const auto *pair = capture.group_offsets(group);
+        return pair ? static_cast<long long>(pair[0]) : -1;
+    });
+}
+
+CSTD_API long long cstd_regex_group_length(long long handle, int group) {
+    return with_capture(handle, [group](const RegexCapture &capture) -> long long {
+        const auto *pair = capture.group_offsets(group);
+        return pair ? static_cast<long long>(pair[1] - pair[0]) : -1;
+    });
+}
+
+CSTD_API int cstd_regex_group_index(long long handle, const char *name) {
+    if (!name)
+        return -1;
+    return with_capture(handle, [name](const RegexCapture &capture) {
+        PCRE2_SPTR first, last;
+        const int width = pcre2_substring_nametable_scan(capture.code.get(), reinterpret_cast<PCRE2_SPTR>(name),
+                                                        &first, &last);
+        if (width <= 0)
+            return -1;
+        for (auto entry = first; entry <= last; entry += width) {
+            const int group = (entry[0] << 8) | entry[1];
+            if (capture.group_offsets(group))
+                return group;
+        }
+        return -1;
+    });
+}
+
+CSTD_API int cstd_regex_close(long long handle) {
+    const std::lock_guard lock(captures_mutex);
+    return captures.erase(handle) ? 0 : -1;
+}
 
 CSTD_API int cstd_getchar(void) { return character_result(std::getchar()); }
 CSTD_API int cstd_putchar(int c) { return character_result(std::putchar(c)); }
