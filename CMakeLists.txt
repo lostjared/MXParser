@@ -146,6 +146,14 @@ if(WITH_SDL3_DEMO)
         DEPENDS ls-c ls-graphics
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL)
+    add_custom_target(run-puzzle-drop
+        COMMAND $<TARGET_FILE:ls-c> --module cstd,graphics
+            --run-program "${CMAKE_CURRENT_SOURCE_DIR}/examples/graphics/puzzle-drop.c"
+            --instructions 0
+        DEPENDS ls-c cstd ls-graphics
+        WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+        USES_TERMINAL
+        VERBATIM)
 endif()
 
 install(TARGETS mxparser

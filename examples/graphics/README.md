@@ -12,6 +12,21 @@ pause, and restart. Build and play with the `run-tetris` target.
 three-gem columns, match colors in any direction, and build cascade chains.
 Launch it with `run-columns`; it also has no demo timeout.
 
+[PuzzleDrop in ls-C](puzzle-drop.c) ports the numbered-block game from
+`../PuzzleDrop`. Clear a line by arranging three blocks of one color in
+`1-2-3` or `3-2-1` order horizontally, vertically, or diagonally. A flashing
+`*` stands in for any block. Difficulty sets the initial speed, and the game
+speeds up every six lines.
+
+Launch it with `cmake --build build/graphics --target run-puzzle-drop` after
+configuring the build below. On the title screen, press **1**, **2**, or **3**
+to select difficulty, **Enter** to start, or **H** for high scores. Use the
+arrow keys to move and drop, **A/S** to shift blocks, and **Z/X** to rotate.
+**N** starts a new game, **Q** returns to the title, and **Esc** exits.
+After topping out, type a name and press **Enter** to record your score.
+The ten highest scores are shown from `puzzle-drop.scores` in the working
+directory, which is the build directory when launched through CMake.
+
 ## Build
 
 Install SDL3 development files and libffi, then run from the repository root:
