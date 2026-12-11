@@ -15,6 +15,9 @@
 #include <vector>
 
 #ifdef _WIN32
+#include <cstdio>
+#include <fcntl.h>
+#include <io.h>
 #include <windows.h>
 #else
 #include <unistd.h>
@@ -175,6 +178,21 @@ namespace {
         throw std::runtime_error("Could not find an import header for '" + utf8_path(library) + "'; specify its path with --imports");
     }
 
+    void append_stdin_arguments(std::vector<std::string> &arguments) {
+#ifdef _WIN32
+        if (_setmode(_fileno(stdin), _O_BINARY) == -1)
+            throw std::runtime_error("Could not set stdin to binary mode for --args0");
+#endif
+        std::string argument;
+        while (std::getline(std::cin, argument, '\0')) {
+            if (std::cin.eof())
+                throw std::runtime_error("Unterminated argument on stdin; --args0 requires a NUL after each argument");
+            arguments.push_back(std::move(argument));
+        }
+        if (std::cin.bad() || !std::cin.eof())
+            throw std::runtime_error("Could not read arguments from stdin");
+    }
+
     void load_eval_arguments(mx::Interpreter &interpreter, const std::vector<std::string> &arguments) {
         std::string declarations = "const int argc = " + std::to_string(arguments.size()) + "; const char *const argv[] = {";
         for (const auto &argument : arguments) {
@@ -209,11 +227,12 @@ int main(int argc, char **argv) {
     add_value('m', "module", "Comma-separated native module names or shared-library paths");
     add_value('H', "imports", "Optional comma-separated import headers (.ls-h), in module order");
     add_value('n', "instructions", "Instruction budget; 0 disables it");
+    arguments.addFlag('0', "args0", "Append NUL-terminated arguments from stdin in -r, -p, or -e mode");
 
     auto usage = [&](std::ostream &output) {
         output << "Usage: " << argv[0] << " [mode] [-f filename | filename] [--module name[,name...] [--imports header.ls-h[,header.ls-h...]]]\n"
-               << "       " << argv[0] << " [-m modules] (-r | -p) [-f] filename [-- [args...]]\n"
-               << "       " << argv[0] << " -e 'source' [--module name[,name...]] [--instructions count] [-- [args...]]\n"
+               << "       " << argv[0] << " [-m modules] (-r | -p) [-f] filename [--args0] [-- [args...]]\n"
+               << "       " << argv[0] << " -e 'source' [--module name[,name...]] [--instructions count] [--args0] [-- [args...]]\n"
                << "Without arguments, starts the REPL. File modes require a filename.\n"
                << "Select one mode; --repl accepts an optional preload filename.\n"
                << "In -e mode, arguments after -- start at argv[0].\n"
@@ -229,6 +248,7 @@ int main(int argc, char **argv) {
     std::vector<mx::ModulePaths> modules;
     bool has_filename = false;
     bool has_instructions = false;
+    bool args_from_stdin = false;
     mx::ExecutionLimits limits;
     bool help = false;
     try {
@@ -237,6 +257,8 @@ int main(int argc, char **argv) {
         while ((code = arguments.proc(argument)) != -1) {
             if (code == 'h') {
                 help = true;
+            } else if (code == '0') {
+                args_from_stdin = true;
             } else if (code == '-' && arguments.options_ended() && (mode == 'e' || (has_filename && (mode == 'r' || mode == 'p')))) {
                 program_arguments.push_back(argument.arg_value);
             } else if (code == '-' || code == 'f') {
@@ -280,6 +302,8 @@ int main(int argc, char **argv) {
             throw std::runtime_error("--eval cannot be combined with an input filename");
         if (mode != 0 && mode != 'i' && mode != 'e' && !has_filename)
             throw std::runtime_error("This mode requires an input filename");
+        if (args_from_stdin && mode != 'r' && mode != 'p' && mode != 'e')
+            throw std::runtime_error("--args0 requires --run-program, --print-result, or --eval");
         if (module_option.empty() && !imports_option.empty())
             throw std::runtime_error("--imports requires --module");
         if ((!module_option.empty() || has_instructions) && mode != 'i' && mode != 'r' && mode != 'p' && mode != 'e' && !(mode == 0 && !has_filename))
@@ -317,11 +341,13 @@ int main(int argc, char **argv) {
     bool check_program = mode == 'c';
 
     try {
+        if (args_from_stdin)
+            append_stdin_arguments(program_arguments);
         if (mode == 'e') {
             mx::Interpreter interpreter(limits);
             for (const auto &module : modules)
                 interpreter.import_module(module.library, module.imports);
-            if (arguments.options_ended())
+            if (arguments.options_ended() || args_from_stdin)
                 load_eval_arguments(interpreter, program_arguments);
             if (auto result = interpreter.submit(inline_source))
                 std::cout << *result << '\n';

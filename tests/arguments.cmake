@@ -122,6 +122,46 @@ foreach(mode IN ITEMS -r -p)
     endif()
 endforeach()
 
+foreach(mode IN ITEMS -r -p)
+    set(expected "5|main-args.c|test 1.c||-f|--\n+f\n")
+    if(mode STREQUAL "-p")
+        string(APPEND expected "Result: 7\n")
+    endif()
+    execute_process(
+        COMMAND "${PARSER}" -e [=[lsprintf("%c%s%c%s%c", 0, "-f", 0, "--", 0);]=]
+        COMMAND "${PARSER}" "${mode}" main-args.c --args0 -- "test 1.c"
+        WORKING_DIRECTORY "${OUTPUT_DIR}"
+        RESULTS_VARIABLE statuses OUTPUT_VARIABLE output ERROR_VARIABLE errors TIMEOUT 10)
+    string(REPLACE "\r\n" "\n" output "${output}")
+    if(NOT statuses STREQUAL "0;0" OR NOT output STREQUAL expected OR NOT errors STREQUAL "")
+        message(FATAL_ERROR "Streamed file arguments did not round-trip: ${statuses}\n${output}\n${errors}")
+    endif()
+endforeach()
+
+execute_process(
+    COMMAND "${PARSER}" -e [=[lsprintf("%s%c", "test 1.c", 0);]=]
+    COMMAND "${PARSER}" --args0 -e [=[lsprintf("%d|%s|%d\n", argc, argv[0], argv[argc] == 0);]=]
+    WORKING_DIRECTORY "${OUTPUT_DIR}"
+    RESULTS_VARIABLE statuses OUTPUT_VARIABLE output ERROR_VARIABLE errors TIMEOUT 10)
+string(REPLACE "\r\n" "\n" output "${output}")
+if(NOT statuses STREQUAL "0;0" OR NOT output STREQUAL "1|test 1.c|1\n" OR NOT errors STREQUAL "")
+    message(FATAL_ERROR "Streamed eval arguments did not round-trip: ${statuses}\n${output}\n${errors}")
+endif()
+
+file(WRITE "${OUTPUT_DIR}/empty-args" "")
+execute_process(COMMAND "${PARSER}" --args0 -e argc INPUT_FILE "${OUTPUT_DIR}/empty-args"
+    RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE errors TIMEOUT 10)
+string(REPLACE "\r\n" "\n" output "${output}")
+if(NOT status EQUAL 0 OR NOT output STREQUAL "0\n" OR NOT errors STREQUAL "")
+    message(FATAL_ERROR "Empty argument stream failed: ${status}\n${output}\n${errors}")
+endif()
+
+execute_process(COMMAND "${PARSER}" --args0 -e argc INPUT_FILE "${OUTPUT_DIR}/session.txt"
+    RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE errors TIMEOUT 10)
+if(NOT status EQUAL 1 OR NOT output STREQUAL "" OR NOT errors MATCHES "Unterminated argument")
+    message(FATAL_ERROR "Unterminated argument stream was accepted: ${status}\n${output}\n${errors}")
+endif()
+
 foreach(input IN ITEMS ./main-args.c program.c)
     set(expected "Result: 7\n")
     if(input STREQUAL "./main-args.c")
@@ -147,6 +187,7 @@ endfunction()
 
 check_eval_error("Expected Value" -e)
 check_eval_error("Select only one mode" --repl -e "6 * 7")
+check_eval_error("requires --run-program" --args0 --repl)
 check_eval_error("only one source string" -e 1 --eval 2)
 check_eval_error("input filename" -e "6 * 7" program.c)
 check_eval_error("^Exception:" -e "1 +")

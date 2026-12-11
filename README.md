@@ -182,6 +182,7 @@ cmake --build build/cmake
 | `-m cstd,graphics` | `--module cstd,graphics` | Load one or more native modules by name or shared-library path |
 | `-H header.ls-h` | `--imports header.ls-h` | Override the import header for each module, in the same order |
 | `-n count` | `--instructions count` | Set the execution budget; 0 disables it for a long-running game or REPL session |
+| | `--args0` | Append NUL-terminated arguments from standard input in run, print-result, or eval mode |
 
 Choose one mode. A filename can also be positional, so `ls-c -r example.c`
 and `ls-c --run-program --file example.c` are equivalent. Options may appear
@@ -201,6 +202,15 @@ and ignores any supplied arguments.
 ls-c -m cstd -r file.c -- "arg1" "two words" --flag
 ```
 
+Use `--args0` to pass a file list from `shell-cmd` directly to the program.
+Each NUL-terminated record becomes one argument, including paths with spaces
+or newlines. Arguments supplied after `--` come first. An empty stream adds
+zero arguments. The option reads standard input to EOF before running the code.
+
+```bash
+shell-cmd -print0 . '\.c$' | ls-c -m cstd -r main.c --args0
+```
+
 Pass one quoted source string to `-e` or `--eval` to evaluate it in a fresh
 session. As in the REPL, a trailing semicolon suppresses the expression value.
 Statements can write to standard output with `lsprintf`.
@@ -211,8 +221,8 @@ Statements can write to standard output with `lsprintf`.
 ./build/cmake/ls-c --eval='-6 * 7'  # Attach source that starts with a dash
 ```
 
-Put arguments after `--` to make them available to the snippet as read-only
-strings. `argc` counts them, `argv[0]` is the first value, and `argv[argc]` is
+Pass arguments after `--` or through `--args0` to make them available to the
+snippet as read-only strings. `argc` counts them, `argv[0]` is the first value, and `argv[argc]` is
 a null pointer. Keep any `ls-c` options before `--`.
 
 ```bash
