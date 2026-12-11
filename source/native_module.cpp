@@ -70,6 +70,20 @@ namespace mx {
             }
             throw std::runtime_error("unsupported module import type: " + type->to_string() + "; use numeric types, void results, or const char * input strings");
         }
+        MemoryOperation memory_operation(const std::string &name, const TypePtr &signature) {
+            if (name != "cstd_malloc" && name != "cstd_calloc" && name != "cstd_free")
+                return MemoryOperation::None;
+            const auto size = Type::scalar_type(S::UnsignedLong);
+            const auto void_type = Type::scalar_type(S::Void);
+            const auto pointer = Type::pointer(void_type);
+            if (name == "cstd_malloc" && signature->equals(*Type::function(pointer, {size})))
+                return MemoryOperation::Allocate;
+            if (name == "cstd_calloc" && signature->equals(*Type::function(pointer, {size, size})))
+                return MemoryOperation::AllocateZeroed;
+            if (name == "cstd_free" && signature->equals(*Type::function(void_type, {pointer})))
+                return MemoryOperation::Free;
+            return MemoryOperation::None;
+        }
         class Module {
           public:
             explicit Module(const std::string &path) {
@@ -316,6 +330,12 @@ namespace mx {
             auto &function = dynamic_cast<FunctionNode &>(*node);
             auto name = function.name.get_token();
             auto signature = analyzer.symbols().lookup(name)->type;
+            const auto memory = memory_operation(name, signature);
+            if (memory != MemoryOperation::None) {
+                module->symbol("cstd_interpreter_memory");
+                imports.functions.push_back({name, signature, {}, memory});
+                continue;
+            }
             auto bound = std::make_shared<Function>(module, signature, name);
             imports.functions.push_back({name, signature, [bound](const auto &arguments) { return bound->call(arguments); }});
         }

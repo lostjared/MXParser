@@ -112,6 +112,9 @@ namespace {
     }
 } // namespace
 
+// The import loader implements these operations on the interpreter heap.
+CSTD_API void cstd_interpreter_memory(void) {}
+
 CSTD_API unsigned int cstd_abs(int n) {
     auto magnitude = static_cast<unsigned int>(n);
     return n < 0 ? 0u - magnitude : magnitude;

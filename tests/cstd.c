@@ -1,4 +1,8 @@
 // Imported declarations are supplied by --imports.
+int *allocate_values(void) {
+    return cstd_malloc(3 * sizeof(int));
+}
+
 int main(void) {
     if (cstd_abs(-42) != 42 || cstd_sqrt(81.0) != 9.0 ||
         cstd_pow(2.0, 5.0) != 32.0 || cstd_round(-2.5) != -3.0)
@@ -90,5 +94,41 @@ int main(void) {
     if (duplicate <= 0 || cstd_regex_group_index(duplicate, "letter") != 2 ||
         cstd_regex_group_start(duplicate, 1) != -1 || cstd_regex_close(duplicate) != 0)
         return 18;
+
+    int *values = allocate_values();
+    char *buffer = cstd_calloc(3, sizeof(char));
+    if (!values || !buffer || buffer[0] != 0 || buffer[2] != 0)
+        return 19;
+    values[0] = 12;
+    values[2] = 30;
+    buffer[0] = 'o';
+    buffer[1] = 'k';
+    if (*(values + 2) + values[0] != 42 || cstd_strcmp(buffer, "ok") != 0)
+        return 20;
+
+    struct Entry {
+        char label[4];
+        double amount;
+        int *pointer;
+    };
+    struct Entry original = {{'a', 'b', 0, 0}, 2.5, values};
+    struct Entry copy = {{0}, 0.0, 0};
+    struct Entry *entries = cstd_calloc(2, sizeof(struct Entry));
+    if (!entries || entries[0].amount != 0.0 || entries[1].pointer != 0)
+        return 21;
+    entries[1] = original;
+    copy = entries[1];
+    if (copy.pointer != values || copy.amount != 2.5 || cstd_strcmp(copy.label, "ab") != 0)
+        return 22;
+    entries[1] = entries[0];
+    if (entries[1].label[1] != 0 || entries[1].amount != 0.0 || entries[1].pointer != 0)
+        return 23;
+    cstd_free(entries);
+    cstd_free(buffer);
+    cstd_free(values);
+    cstd_free(0);
+    if (cstd_malloc(0) != 0 || cstd_calloc(0, 3) != 0 || cstd_calloc(4, 0) != 0 ||
+        cstd_malloc(18446744073709551615UL) != 0 || cstd_calloc(9223372036854775809UL, 2) != 0)
+        return 24;
     return 42;
 }

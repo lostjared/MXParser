@@ -27,9 +27,40 @@ namespace {
         mx::Parser parser(stream);
         return parser.parse_program();
     }
+    void check_memory(const std::string &module, const std::string &imports) {
+        mx::ExecutionLimits limits;
+        limits.object_bytes = 128;
+        mx::Interpreter interpreter(limits);
+        interpreter.import_module(module, imports);
+        interpreter.submit("int *p;");
+        interpreter.submit("p = cstd_malloc(2 * sizeof(int));");
+        rejects([&] { interpreter.submit("p[0]"); }, "read of uninitialized object");
+        interpreter.submit("p[0] = 42;");
+        value(interpreter, "p[0]", "42");
+        rejects([&] { interpreter.submit("p[2]"); }, "out-of-bounds");
+        rejects([&] { interpreter.submit("*(int *)((char *)p + 1)"); }, "unaligned heap object access");
+        rejects([&] { interpreter.submit("((char *)p)[1]"); }, "unsupported aliasing access");
+        rejects([&] { interpreter.submit("cstd_free(p + 1);"); }, "start of a heap allocation");
+        interpreter.submit("int local;");
+        rejects([&] { interpreter.submit("cstd_free(&local);"); }, "start of a heap allocation");
+        rejects([&] { interpreter.submit("cstd_free((void *)\"literal\");"); }, "start of a heap allocation");
+        interpreter.submit("int *alias;");
+        interpreter.submit("alias = p;");
+        interpreter.submit("cstd_free(p);");
+        rejects([&] { interpreter.submit("*p"); }, "null or expired object pointer");
+        rejects([&] { interpreter.submit("cstd_free(p);"); }, "already freed");
+        value(interpreter, "cstd_malloc(129) == 0", "1");
+        value(interpreter, "cstd_calloc(43, 3) == 0", "1");
+        interpreter.submit("p = cstd_calloc(2, sizeof(int));");
+        value(interpreter, "p[0] + p[1]", "0");
+        rejects([&] { interpreter.submit("*alias"); }, "null or expired object pointer");
+        interpreter.submit("cstd_free(p);");
+        rejects([&] { interpreter.import_module(module, imports); }, "already registered");
+        rejects([&] { interpreter.submit("void cstd_free(void *p){}"); }, "conflicts with C definition");
+    }
 } // namespace
 int main(int argc, char **argv) {
-    if (argc != 3)
+    if (argc != 5)
         return EXIT_FAILURE;
     try {
         std::string module = argv[1];
@@ -113,6 +144,7 @@ int main(int argc, char **argv) {
         rejects([&] { interpreter.import_module(module, valid + ".missing"); }, "cannot open import declarations");
         interpreter.import_module(module, valid);
         value(interpreter, "module_spare()", "42");
+        check_memory(argv[3], argv[4]);
     } catch (const std::exception &error) {
         check(false, error.what());
     }

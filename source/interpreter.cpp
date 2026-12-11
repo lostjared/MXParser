@@ -9,8 +9,10 @@
 #include <cstdio>
 #include <functional>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <map>
+#include <new>
 #include <set>
 #include <sstream>
 #include <unordered_map>
@@ -63,10 +65,12 @@ namespace mx {
             bool initialized = false;
             bool readonly = false;
         };
+        enum class AllocationKind { Declared, Heap, ZeroedHeap };
         struct Allocation {
             uintptr_t address = 0;
             bool alive = true;
             size_t size = 0;
+            AllocationKind kind = AllocationKind::Declared;
             std::map<size_t, Cell> cells;
         };
         struct Snapshot {
@@ -156,7 +160,11 @@ namespace mx {
     struct Interpreter::Implementation {
         SemanticAnalyzer analyzer;
         std::unordered_map<std::string, NativeCallback> callbacks;
-        std::unordered_map<std::string, TypePtr> imported_signatures;
+        struct ImportedFunction {
+            TypePtr signature;
+            MemoryOperation memory;
+        };
+        std::unordered_map<std::string, ImportedFunction> imported_functions;
         std::string imported_source;
         std::function<bool()> interrupt_handler;
         bool in_callback = false;
@@ -288,8 +296,8 @@ namespace mx {
                 signature = symbol->type;
             }
             signature = bare(signature);
-            if (auto imported = imported_signatures.find(name); imported != imported_signatures.end())
-                require(signature->equals(*imported->second), "module function prototype does not match imported signature: " + name);
+            if (auto imported = imported_functions.find(name); imported != imported_functions.end())
+                require(signature->equals(*imported->second.signature), "module function prototype does not match imported signature: " + name);
             require(signature->has_prototype, "native function requires a C prototype: " + name);
             require(arguments.size() == signature->parameters.size(), "wrong argument count for " + name);
             require(bare(signature->element)->kind == K::Scalar, "native callbacks return scalars or void only");
@@ -386,35 +394,82 @@ namespace mx {
             require(p.allocation && p.allocation->alive, "null or expired object pointer");
             auto size = size_of(ref.type);
             require(p.offset >= p.lower && p.offset < p.upper && size <= p.upper - p.offset && p.offset <= p.allocation->size && size <= p.allocation->size - p.offset, "out-of-bounds or one-past object access");
+            if (p.allocation->kind != AllocationKind::Declared)
+                require(p.offset % ScalarDataModel::alignment_of(ref.type) == 0, "unaligned heap object access");
         }
-        void layout(Allocation *allocation, TypePtr type, size_t offset, bool zero, bool readonly = false) {
+        void visit_cells(TypePtr type, size_t offset, bool readonly, const auto &visit) {
             readonly |= type->top_qualifiers().is_const;
             auto t = bare(type);
             if (t->kind == K::Array) {
                 for (size_t i = 0; i < *t->bound; ++i)
-                    layout(allocation, t->element, offset + i * size_of(t->element), zero, readonly);
-                return;
-            }
-            if (aggregate(t)) {
+                    visit_cells(t->element, offset + i * size_of(t->element), readonly, visit);
+            } else if (aggregate(t)) {
                 for (const auto &member : analyzer.members(t))
-                    layout(allocation, member.type, offset + member.offset, zero, readonly);
-                return;
-            }
-            Value value = t->kind == K::Pointer ? Value{type, Pointer{}} : floating(t) ? Value{type, 0.0} : integer(0, type);
-            allocation->cells[offset] = {value, zero, readonly};
+                    visit_cells(member.type, offset + member.offset, readonly, visit);
+            } else
+                visit(type, offset, readonly);
         }
-        Reference allocate(TypePtr type, bool zero, bool readonly = false) {
-            size_t size = size_of(type);
-            require(size <= limits.object_bytes, "object allocation limit exceeded");
+        Cell empty_cell(TypePtr type, bool zero, bool readonly = false) {
+            auto t = bare(type);
+            Value value = t->kind == K::Pointer ? Value{type, Pointer{}} : floating(t) ? Value{type, 0.0} : integer(0, type);
+            return {std::move(value), zero, readonly};
+        }
+        void layout(Allocation *allocation, TypePtr type, size_t offset, bool zero, bool readonly = false) {
+            visit_cells(type, offset, readonly, [&](const TypePtr &leaf, size_t position, bool const_cell) {
+                allocation->cells[position] = empty_cell(leaf, zero, const_cell);
+            });
+        }
+        Allocation *allocate_storage(size_t size, AllocationKind kind) {
+            // Heap storage is aligned to the largest alignment in the ls-C data model.
+            const auto padding = kind == AllocationKind::Declared ? 0 : (8 - next_address % 8) % 8;
+            if (size > UINTPTR_MAX - 16 - padding || next_address > UINTPTR_MAX - 16 - padding - size)
+                return nullptr;
             auto allocation = std::make_unique<Allocation>();
             allocation->size = size;
-            require(size <= UINTPTR_MAX - 16 && next_address <= UINTPTR_MAX - size - 16, "virtual address space exhausted");
-            allocation->address = next_address;
-            next_address += size + 16;
+            allocation->kind = kind;
+            allocation->address = next_address + padding;
             auto pointer = allocation.get();
             allocations.push_back(std::move(allocation));
+            next_address = pointer->address + size + 16;
+            return pointer;
+        }
+        Reference allocate(TypePtr type, bool zero, bool readonly = false) {
+            const auto size = size_of(type);
+            require(size <= limits.object_bytes, "object allocation limit exceeded");
+            auto pointer = allocate_storage(size, AllocationKind::Declared);
+            require(pointer, "virtual address space exhausted");
             layout(pointer, type, 0, zero, readonly);
             return {{pointer, 0, 0, size}, type};
+        }
+        Value invoke_memory(const std::string &name, const std::vector<Value> &args, TypePtr signature, const ImportedFunction &imported) {
+            require(!signature || bare(signature)->equals(*imported.signature), "module function prototype does not match imported signature: " + name);
+            const auto &parameters = imported.signature->parameters;
+            require(args.size() == parameters.size(), "wrong argument count for " + name);
+            tick();
+            if (imported.memory == MemoryOperation::Free) {
+                const auto pointer = std::get<Pointer>(convert(args[0], parameters[0]).data);
+                if (!pointer.allocation)
+                    return {};
+                require(pointer.allocation->kind != AllocationKind::Declared && pointer.offset == 0, "cstd_free requires the start of a heap allocation");
+                require(pointer.allocation->alive, "cstd_free called on an already freed allocation");
+                pointer.allocation->alive = false;
+                pointer.allocation->cells.clear();
+                return {};
+            }
+            const bool zero = imported.memory == MemoryOperation::AllocateZeroed;
+            const auto count = zero ? bits(convert(args[0], parameters[0])) : uint64_t(1);
+            const auto width = bits(convert(args.back(), parameters.back()));
+            const auto &type = imported.signature->element;
+            if (!width || !count || count > limits.object_bytes / width)
+                return {type, Pointer{}};
+            const auto size = static_cast<size_t>(count * width);
+            try {
+                if (auto *allocation = allocate_storage(size, zero ? AllocationKind::ZeroedHeap : AllocationKind::Heap))
+                    return {type, Pointer{allocation, 0, 0, size}};
+            } catch (const std::bad_alloc &) {
+                // Allocation failure is reported as a null pointer.
+            }
+            return {type, Pointer{}};
         }
         Reference member(Reference ref, TypePtr type, size_t offset) {
             ref.pointer.offset += offset;
@@ -431,6 +486,25 @@ namespace mx {
             ref.type = t->element;
             return ref;
         }
+        bool compatible_cell(const Cell &cell, const TypePtr &type) {
+            auto t = bare(type);
+            return bare(cell.value.type)->kind == t->kind && size_of(cell.value.type) == size_of(t) && floating(cell.value.type) == floating(t);
+        }
+        Cell *heap_cell(const Reference &ref) {
+            auto &cells = ref.pointer.allocation->cells;
+            const auto offset = ref.pointer.offset;
+            auto next = cells.lower_bound(offset);
+            if (next != cells.end() && next->first == offset) {
+                require(compatible_cell(next->second, ref.type), "unsupported aliasing access");
+                return &next->second;
+            }
+            require(next == cells.end() || size_of(ref.type) <= next->first - offset, "unsupported aliasing access");
+            if (next != cells.begin()) {
+                auto previous = std::prev(next);
+                require(size_of(previous->second.value.type) <= offset - previous->first, "unsupported aliasing access");
+            }
+            return nullptr;
+        }
         Value load(Reference ref) {
             access(ref);
             auto t = bare(ref.type);
@@ -440,22 +514,76 @@ namespace mx {
                 p.upper = p.offset + size_of(t);
                 return {Type::pointer(Type::qualified(t->element, ref.type->top_qualifiers())), p};
             }
+            auto &allocation = *ref.pointer.allocation;
+            const bool heap = allocation.kind != AllocationKind::Declared;
+            const bool zero = allocation.kind == AllocationKind::ZeroedHeap;
             if (aggregate(t)) {
                 auto snapshot = std::make_shared<Snapshot>();
-                auto first = ref.pointer.allocation->cells.lower_bound(ref.pointer.offset);
-                for (auto it = first; it != ref.pointer.allocation->cells.end() && it->first < ref.pointer.offset + size_of(t); ++it)
-                    snapshot->cells[it->first - ref.pointer.offset] = it->second;
+                if (heap) {
+                    visit_cells(ref.type, ref.pointer.offset, false, [&](const TypePtr &type, size_t offset, bool readonly) {
+                        auto leaf = ref;
+                        leaf.pointer.offset = offset;
+                        leaf.type = type;
+                        const auto *cell = heap_cell(leaf);
+                        snapshot->cells.emplace(offset - ref.pointer.offset, cell ? *cell : empty_cell(type, zero, readonly));
+                    });
+                } else {
+                    auto first = allocation.cells.lower_bound(ref.pointer.offset);
+                    for (auto it = first; it != allocation.cells.end() && it->first < ref.pointer.offset + size_of(t); ++it)
+                        snapshot->cells[it->first - ref.pointer.offset] = it->second;
+                }
                 return {ref.type, snapshot};
             }
-            auto found = ref.pointer.allocation->cells.find(ref.pointer.offset);
-            require(found != ref.pointer.allocation->cells.end(), "unaligned or unsupported object representation access");
+            if (heap) {
+                const auto *cell = heap_cell(ref);
+                if (!cell && zero)
+                    return empty_cell(ref.type, true).value;
+                require(cell && cell->initialized, "read of uninitialized object");
+                return convert(cell->value, ref.type);
+            }
+            auto found = allocation.cells.find(ref.pointer.offset);
+            require(found != allocation.cells.end(), "unaligned or unsupported object representation access");
             require(found->second.initialized, "read of uninitialized object");
-            require(bare(found->second.value.type)->kind == t->kind && size_of(found->second.value.type) == size_of(t) && floating(found->second.value.type) == floating(t), "unsupported aliasing access");
+            require(compatible_cell(found->second, ref.type), "unsupported aliasing access");
             return convert(found->second.value, ref.type);
+        }
+        void store_heap(Reference ref, Value value, bool initializing) {
+            auto &cells = ref.pointer.allocation->cells;
+            if (!aggregate(ref.type)) {
+                auto *cell = heap_cell(ref);
+                require(initializing || !(ref.type->top_qualifiers().is_const || (cell && cell->readonly)), "write to const object");
+                if (cell) {
+                    cell->value = std::move(value);
+                    cell->initialized = true;
+                } else
+                    cells.emplace(ref.pointer.offset, Cell{std::move(value), true, ref.type->top_qualifiers().is_const});
+                return;
+            }
+            const auto &snapshot = std::get<std::shared_ptr<Snapshot>>(value.data)->cells;
+            std::map<size_t, Cell> staged;
+            visit_cells(ref.type, ref.pointer.offset, false, [&](const TypePtr &type, size_t offset, bool readonly) {
+                auto leaf = ref;
+                leaf.pointer.offset = offset;
+                leaf.type = type;
+                const auto *target = heap_cell(leaf);
+                readonly |= target && target->readonly;
+                require(initializing || !readonly, "write to const object");
+                auto source = snapshot.find(offset - ref.pointer.offset);
+                require(source != snapshot.end() && compatible_cell(source->second, type), "incompatible aggregate layout");
+                staged.emplace(offset, Cell{source->second.value, source->second.initialized, readonly});
+            });
+            for (auto &[offset, cell] : staged)
+                if (auto existing = cells.find(offset); existing != cells.end())
+                    existing->second = std::move(cell);
+            cells.merge(staged);
         }
         void store(Reference ref, Value value, bool initializing = false) {
             access(ref);
             value = convert(std::move(value), ref.type);
+            if (ref.pointer.allocation->kind != AllocationKind::Declared) {
+                store_heap(ref, std::move(value), initializing);
+                return;
+            }
             auto &cells = ref.pointer.allocation->cells;
             if (aggregate(ref.type)) {
                 auto snapshot = std::get<std::shared_ptr<Snapshot>>(value.data);
@@ -471,7 +599,7 @@ namespace mx {
                 auto found = cells.find(ref.pointer.offset);
                 require(found != cells.end(), "unaligned object store");
                 require(initializing || !found->second.readonly, "write to const object");
-                require(bare(found->second.value.type)->kind == bare(ref.type)->kind && size_of(found->second.value.type) == size_of(ref.type) && floating(found->second.value.type) == floating(ref.type), "unsupported aliasing store");
+                require(compatible_cell(found->second, ref.type), "unsupported aliasing store");
                 found->second.value = std::move(value);
                 found->second.initialized = true;
             }
@@ -1144,6 +1272,8 @@ namespace mx {
         Value invoke(const std::string &name, const std::vector<Value> &arguments, TypePtr signature = {}) {
             if (name == "lsprintf")
                 return print(arguments);
+            if (auto imported = imported_functions.find(name); imported != imported_functions.end() && imported->second.memory != MemoryOperation::None)
+                return invoke_memory(name, arguments, std::move(signature), imported->second);
             if (auto callback = callbacks.find(name); callback != callbacks.end()) {
                 require(!functions.contains(name), "native callback conflicts with C definition: " + name);
                 return invoke_native(name, arguments, callback->second, std::move(signature));
@@ -1218,7 +1348,7 @@ namespace mx {
         void check_native_definitions(const ProgramNode &program) {
             for (const auto &node : program.declarations)
                 if (auto f = dynamic_cast<const FunctionNode *>(node.get()); f && f->body)
-                    require(!callbacks.contains(f->name.get_token()), "native callback conflicts with C definition: " + f->name.get_token());
+                    require(!callbacks.contains(f->name.get_token()) && !imported_functions.contains(f->name.get_token()), "native callback conflicts with C definition: " + f->name.get_token());
         }
         void install(const ProgramNode &program) {
             check_native_definitions(program);
@@ -1371,9 +1501,9 @@ namespace mx {
             return {};
         }
         void check_import_signatures(const SemanticAnalyzer &environment) {
-            for (const auto &[name, signature] : imported_signatures)
+            for (const auto &[name, imported] : imported_functions)
                 if (auto symbol = environment.symbols().lookup(name))
-                    require(symbol->kind == SemanticSymbolKind::Function && symbol->type->equals(*signature), "module function prototype does not match imported signature: " + name);
+                    require(symbol->kind == SemanticSymbolKind::Function && symbol->type->equals(*imported.signature), "module function prototype does not match imported signature: " + name);
         }
     };
     ExecutionException::ExecutionException(const std::string &message, SourceLocation location) : std::runtime_error(SemanticException(message, location).what()), location(std::move(location)) {}
@@ -1383,7 +1513,7 @@ namespace mx {
         implementation->require(!implementation->in_callback, "cannot reenter interpreter from native callback");
         auto next = std::make_unique<Implementation>(limits);
         next->callbacks = implementation->callbacks;
-        next->imported_signatures = implementation->imported_signatures;
+        next->imported_functions = implementation->imported_functions;
         next->imported_source = implementation->imported_source;
         next->interrupt_handler = implementation->interrupt_handler;
         if (next->imported_source.empty())
@@ -1412,13 +1542,14 @@ namespace mx {
         auto imports = load_native_module(module_path, declarations_path);
         for (const auto &function : imports.functions) {
             runtime.require(function.name != "lsprintf", "invalid or reserved native function name");
-            runtime.require(!runtime.callbacks.contains(function.name), "native function already registered: " + function.name);
+            runtime.require(!runtime.callbacks.contains(function.name) && !runtime.imported_functions.contains(function.name), "native function already registered: " + function.name);
             runtime.require(!runtime.functions.contains(function.name), "native callback conflicts with C definition: " + function.name);
         }
         runtime.submit(imports.declarations);
         for (auto &function : imports.functions) {
-            runtime.imported_signatures.emplace(function.name, std::move(function.signature));
-            runtime.callbacks.emplace(function.name, std::move(function.callback));
+            runtime.imported_functions.emplace(function.name, Implementation::ImportedFunction{std::move(function.signature), function.memory});
+            if (function.callback)
+                runtime.callbacks.emplace(function.name, std::move(function.callback));
         }
         runtime.imported_source += "\n" + imports.declarations;
     }
@@ -1429,7 +1560,7 @@ namespace mx {
         auto identifier_start = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; };
         runtime.require(identifier_start(name.front()) && std::all_of(name.begin(), name.end(), [&](char c) { return identifier_start(c) || (c >= '0' && c <= '9'); }), "invalid native function name");
         runtime.require(bool(callback), "native callback must not be empty");
-        runtime.require(!runtime.callbacks.contains(name), "native function already registered: " + name);
+        runtime.require(!runtime.callbacks.contains(name) && !runtime.imported_functions.contains(name), "native function already registered: " + name);
         runtime.require(!runtime.functions.contains(name), "native callback conflicts with C definition: " + name);
         auto symbol = runtime.analyzer.symbols().lookup(name);
         runtime.require(!symbol || symbol->kind == SemanticSymbolKind::Function, "native callback conflicts with C object: " + name);

@@ -1,6 +1,6 @@
 # ls-C standard library
 
-`cstd` provides math, character classification, string inspection, regular expressions, numeric conversion, console and file I/O, and time. The `cstd_` prefix is part of each function name.
+`cstd` provides memory allocation, math, character classification, string inspection, regular expressions, numeric conversion, console and file I/O, and time. The `cstd_` prefix is part of each function name.
 
 ## Load the module
 
@@ -19,6 +19,46 @@ cmake --build build/cmake --target ls-c cstd
 The library is `libcstd.so` on Linux, `libcstd.dylib` on macOS, and `cstd.dll` on Windows. With a multi-configuration generator such as Visual Studio, look for both the executable and library in the selected configuration directory, such as `build/cmake/Release`.
 
 For a saved program, replace `--repl` with `--run-program example.c`. Use `--print-result example.c` to also display the value returned by `main`. You can pass an explicit library path with `--module` or override the declarations with `--imports`. Formatted output uses ls-C's built-in [`lsprintf`](LANGUAGE.md#built-in-formatted-output).
+
+## Memory allocation
+
+`--module cstd` makes these functions available to ls-C.
+
+```c
+__import__ void *cstd_malloc(unsigned long bytes);
+__import__ void *cstd_calloc(unsigned long count, unsigned long bytes);
+__import__ void cstd_free(void *pointer);
+```
+
+| Function | What it does |
+| --- | --- |
+| `cstd_malloc(bytes)` | Allocates an uninitialized block. Write each object before reading it. |
+| `cstd_calloc(count, bytes)` | Allocates a block for `count` elements of `bytes` bytes each. Untouched numbers read as zero and untouched pointers read as null. |
+| `cstd_free(pointer)` | Releases the block identified by its starting pointer. Passing `0` has no effect. |
+
+Use `sizeof` to compute the space needed for your type. Both allocators return
+an aligned `void *` that you can assign to a typed object pointer. They return
+a null pointer for a zero-size request, an overflow, a size above the
+interpreter's per-object limit (1 MiB by default), or an allocation failure.
+
+Allocated blocks survive the function that created them. Free each block when
+you finish using it. The interpreter reports errors for accessing freed memory,
+freeing a block twice, or freeing a non-heap or interior pointer. The usual
+ls-C bounds, alignment, and typed-access rules apply to allocated objects.
+
+```c
+int main(void) {
+    int *values = cstd_calloc(3, sizeof(int));
+    if (!values)
+        return 1;
+
+    values[0] = 20;
+    values[2] = 22;
+    int total = values[0] + values[1] + values[2];
+    cstd_free(values);
+    return total;
+}
+```
 
 ## Math
 

@@ -518,9 +518,9 @@ Calls use [libffi's runtime calling interface](https://github.com/libffi/libffi/
 
 ### cstd standard library module
 
-`cstd` provides math, character classification and case conversion, string
-inspection, PCRE2 regular expressions, numeric conversion, console and file
-I/O, and time. The exports use the `cstd_` prefix. See the
+`cstd` provides memory allocation, math, character classification and case
+conversion, string inspection, PCRE2 regular expressions, numeric conversion,
+console and file I/O, and time. Its APIs use the `cstd_` prefix. See the
 [standard library reference](StandardLibrary.md) and the
 [import declarations](modules/cstd/cstd.ls-h).
 
@@ -618,8 +618,7 @@ functions. Pointer arithmetic stays within its originating array (including the
 one-past address). This is typed object storage, not a byte-addressable host
 process: incompatible representation casts and character-byte aliasing into
 other object types, and casts that recover enclosing objects from member bounds,
-are unsupported. External libraries, allocation functions,
-and linker support remain outside the subset; applications can register C++
+are unsupported. Load `cstd` for interpreter heap allocation, or register C++
 callbacks for external functions as described below. `lsprintf` is built in.
 No complete undefined-behavior or
 unsequenced-access detection is promised.

@@ -16,6 +16,7 @@ namespace mx {
     class ScalarDataModel {
       public:
         static size_t size_of(const TypePtr &type);
+        static size_t alignment_of(const TypePtr &type);
         static TypePtr integer_promotion(const TypePtr &type);
         static TypePtr arithmetic_type(const TypePtr &left, const TypePtr &right);
     };

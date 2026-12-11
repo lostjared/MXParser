@@ -1,5 +1,10 @@
 // Load this header with the cstd shared library.
 
+// Interpreter memory
+__import__ void *cstd_malloc(unsigned long bytes);
+__import__ void *cstd_calloc(unsigned long count, unsigned long bytes);
+__import__ void cstd_free(void *pointer);
+
 // Math
 __import__ unsigned int cstd_abs(int n);
 __import__ double cstd_fabs(double x);

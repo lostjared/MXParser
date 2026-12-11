@@ -221,7 +221,8 @@ if(BUILD_TESTING)
         add_executable(module-tests tests/modules.cpp)
         target_link_libraries(module-tests PRIVATE mxparser MXLex::mxlex)
         mxparser_warnings(module-tests)
-        add_test(NAME native-modules COMMAND module-tests $<TARGET_FILE:test-module> "${CMAKE_CURRENT_BINARY_DIR}/module-tests-data")
+        add_test(NAME native-modules COMMAND module-tests $<TARGET_FILE:test-module> "${CMAKE_CURRENT_BINARY_DIR}/module-tests-data"
+            $<TARGET_FILE:cstd> "${CMAKE_CURRENT_SOURCE_DIR}/modules/cstd/cstd.ls-h")
         add_test(NAME native-modules-cli COMMAND ${CMAKE_COMMAND}
             "-DPARSER=$<TARGET_FILE:ls-c>"
             "-DMODULE=$<TARGET_FILE:test-module>"

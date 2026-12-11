@@ -190,6 +190,14 @@ namespace mx {
             return 8;
         }
     }
+    size_t ScalarDataModel::alignment_of(const TypePtr &type) {
+        auto t = bare(type);
+        if (t && t->kind == K::Array)
+            return alignment_of(t->element);
+        if (t && t->kind == K::Tagged && t->layout && t->layout->complete)
+            return t->layout->alignment;
+        return std::min(size_t(8), size_of(t));
+    }
     TypePtr ScalarDataModel::integer_promotion(const TypePtr &type) {
         if (!integer(type))
             throw std::invalid_argument("Integer promotion requires integer type");
@@ -259,14 +267,6 @@ namespace mx {
             require(specifier == "static" || specifier == "extern" || specifier == "typedef", where, "Unsupported storage class: " + specifier);
             require((specifier == "typedef") == typedef_declaration, where, "Invalid typedef storage class");
             return specifier == "static";
-        }
-        size_t alignment(const TypePtr &type) {
-            auto t = bare(type);
-            if (t->kind == K::Array)
-                return alignment(t->element);
-            if (t->kind == K::Tagged)
-                return t->layout->alignment;
-            return std::min(size_t(8), ScalarDataModel::size_of(t));
         }
         bool contains_const(const TypePtr &type) {
             auto t = bare(type);
@@ -344,7 +344,7 @@ namespace mx {
                         require(complete(member_type), field.location, "Struct member requires a complete object type; recursive objects and flexible arrays are unsupported");
                         auto name = field.name.get_token();
                         require(names.insert(name).second, field.location, "Duplicate struct member: " + name);
-                        auto member_align = alignment(member_type);
+                        auto member_align = ScalarDataModel::alignment_of(member_type);
                         size = aligned(size, member_align, field.location);
                         fields.push_back({name, member_type, field.location, size});
                         auto extent = ScalarDataModel::size_of(member_type);

@@ -348,8 +348,11 @@ read-only writes, and incompatible representation accesses fail explicitly.
 
 This is typed object storage. Casting a pointer does not grant byte-level access
 to another type's representation or widen a member pointer to its enclosing
-struct. Arbitrary host addresses, raw memory allocation APIs, and general C
-byte-aliasing behavior are outside the execution model.
+struct. The `cstd` module provides dynamic allocation of typed interpreter
+objects through `cstd_malloc`, `cstd_calloc`, and `cstd_free`. The same pointer
+bounds and lifetime checks apply to allocated blocks. Arbitrary host
+addresses and general C byte-aliasing behavior are outside the execution
+model. [Memory allocation reference](StandardLibrary.md#memory-allocation)
 
 ## Structs and enums
 
@@ -501,6 +504,9 @@ pointers, pointer returns, structs, variadics, and native callbacks into
 interpreted code are excluded at this shared-library boundary. Prototypes must
 match exported C ABI functions. Execution budgets cannot preempt native code.
 
+The `cstd` allocation functions are handled by the interpreter. Their pointer
+arguments and results refer to interpreter objects.
+
 The CLI accepts the same paired import options for `--print-result` and
 `--repl`. Inside the REPL, use `:import "library-path" "header-path"`.
 Native imports require a build with `WITH_NATIVE_MODULES=ON` and libffi.
@@ -606,8 +612,8 @@ fragment can be parsed:
   aggregate copy initialization, compound literals, and global address constants.
 - Ordinary labels and `goto`, wide/UTF literals, executable multicharacter
   constants, complex/imaginary/atomic types, `_Generic`, and `_Static_assert`.
-- Raw host addresses, arbitrary pointer/integer casts, general byte-level
-  representation aliasing, and built-in dynamic allocation.
+- Raw host addresses, arbitrary pointer/integer casts, and general byte-level
+  representation aliasing.
 
 Header-provided names such as `bool`, `true`, `false`, `NULL`, and `size_t` are
 not automatically defined. Use `_Bool`, integer truth values, literal zero, or
