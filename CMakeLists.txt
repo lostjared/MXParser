@@ -19,6 +19,7 @@ include(CMakePackageConfigHelpers)
 find_package(MXLex REQUIRED)
 option(WITH_NATIVE_MODULES "Enable shared-library imports using libffi" ON)
 option(WITH_SDL3_DEMO "Build the optional SDL3 graphics module" OFF)
+option(WITH_MXVK_DEMO "Build the optional MXVK graphics module" OFF)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 add_library(mxparser STATIC
@@ -81,6 +82,13 @@ if(WITH_SDL3_DEMO)
     mxparser_warnings(ls-graphics)
 endif()
 
+if(WITH_MXVK_DEMO)
+    if(NOT WITH_NATIVE_MODULES)
+        message(FATAL_ERROR "WITH_MXVK_DEMO requires WITH_NATIVE_MODULES=ON")
+    endif()
+    add_subdirectory(examples/mxvk)
+endif()
+
 target_include_directories(mxparser PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
@@ -123,6 +131,15 @@ if(WITH_NATIVE_MODULES)
 endif()
 if(WITH_SDL3_DEMO)
     ls_c_module(ls-graphics examples/graphics/graphics.ls-h)
+endif()
+if(WITH_MXVK_DEMO)
+    ls_c_module(ls-mxvk examples/mxvk/mxvk.ls-h)
+    add_custom_target(run-mxvk
+        COMMAND $<TARGET_FILE:ls-c> --module mxvk
+            --print-result "${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/demo.c"
+        DEPENDS ls-c
+        WORKING_DIRECTORY "$<TARGET_FILE_DIR:ls-mxvk>"
+        USES_TERMINAL VERBATIM)
 endif()
 add_executable(native-example examples/native.cpp)
 target_link_libraries(native-example PRIVATE mxparser MXLex::mxlex)

@@ -1,0 +1,5 @@
+__import__ int mxvk_open(const char *title, int width, int height);
+__import__ void mxvk_close(void);
+__import__ int mxvk_running(void);
+__import__ int mxvk_clear_color(int red, int green, int blue, int alpha);
+__import__ int mxvk_present(void);
