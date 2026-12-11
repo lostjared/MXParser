@@ -142,7 +142,7 @@ if(WITH_MXVK_DEMO)
         WORKING_DIRECTORY "$<TARGET_FILE_DIR:ls-mxvk>"
         USES_TERMINAL VERBATIM)
     add_custom_target(run-mxvk-image
-        COMMAND $<TARGET_FILE:ls-c> --module cstd,mxvk
+        COMMAND $<TARGET_FILE:ls-c> --module cstd,mxvk --instructions 0
             --print-result "${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/image-demo.c"
         DEPENDS ls-c ls-mxvk-image-assets
         WORKING_DIRECTORY "$<TARGET_FILE_DIR:ls-mxvk>"

@@ -45,7 +45,7 @@ int main(int argc, char **argv) {
     int image_width = mxvk_sprite_width(sprite);
     int image_height = mxvk_sprite_height(sprite);
     int result = 0;
-    for (int frame = 0; frame < 240 && mxvk_running(); ++frame) {
+    while (mxvk_running()) {
         int width = mxvk_width();
         int height = mxvk_height();
         int draw_width = width;
