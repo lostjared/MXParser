@@ -88,6 +88,8 @@ namespace mx {
         /** Add interactive declarations, execute statements, or evaluate an expression, preserving prior objects and functions. */
         std::optional<std::string> submit(const std::string &source);
         ExecutionValue call(const std::string &name = "main", const std::vector<ExecutionValue> &arguments = {});
+        /** Execute main with host arguments. For int main(int, char **), argv starts with the first supplied string. */
+        ExecutionValue call_main(const std::vector<std::string> &arguments = {});
         /** Poll for cancellation during execution. Returning true interrupts execution with normal scope cleanup. Survives load(). */
         void set_interrupt_handler(std::function<bool()> handler);
         /** Load __import__ prototypes from a text file and bind exported C symbols from a shared library. Imports survive load(). */

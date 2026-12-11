@@ -186,7 +186,20 @@ cmake --build build/cmake
 Choose one mode. A filename can also be positional, so `ls-c -r example.c`
 and `ls-c --run-program --file example.c` are equivalent. Options may appear
 before or after the filename. Use `--` before a positional filename beginning
-with `-`. A filename without a mode keeps the legacy expression demo behavior.
+with `-`, or pass it with `-f`. A filename without a mode keeps the legacy
+expression demo behavior.
+
+In `-r` and `-p` modes, put program arguments after the filename and `--`.
+Declare `int main(int argc, char **argv)` or `int main(int argc, char *argv[])`
+to receive them. `argv[0]` is the filename as supplied on the command line,
+`argv[1]` is the first program argument, and `argv[argc]` is a null pointer.
+`argc` includes the filename, so it is one with no program arguments.
+The strings and array entries are writable. A parameterless `main` still runs
+and ignores any supplied arguments.
+
+```bash
+ls-c -m cstd -r file.c -- "arg1" "two words" --flag
+```
 
 Pass one quoted source string to `-e` or `--eval` to evaluate it in a fresh
 session. As in the REPL, a trailing semicolon suppresses the expression value.

@@ -212,16 +212,19 @@ int main(int argc, char **argv) {
 
     auto usage = [&](std::ostream &output) {
         output << "Usage: " << argv[0] << " [mode] [-f filename | filename] [--module name[,name...] [--imports header.ls-h[,header.ls-h...]]]\n"
+               << "       " << argv[0] << " [-m modules] (-r | -p) [-f] filename [-- [args...]]\n"
                << "       " << argv[0] << " -e 'source' [--module name[,name...]] [--instructions count] [-- [args...]]\n"
                << "Without arguments, starts the REPL. File modes require a filename.\n"
                << "Select one mode; --repl accepts an optional preload filename.\n"
-               << "In -e mode, arguments after -- are available as argc and argv[0], argv[1], ...\n";
+               << "In -e mode, arguments after -- start at argv[0].\n"
+               << "In -r and -p modes, main(int argc, char **argv) gets the filename at argv[0]\n"
+               << "and arguments after -- starting at argv[1].\n";
         arguments.help(output);
     };
     char mode = 0;
     std::string input_filename;
     std::string inline_source;
-    std::vector<std::string> eval_arguments;
+    std::vector<std::string> program_arguments;
     std::string module_option, imports_option;
     std::vector<mx::ModulePaths> modules;
     bool has_filename = false;
@@ -234,8 +237,8 @@ int main(int argc, char **argv) {
         while ((code = arguments.proc(argument)) != -1) {
             if (code == 'h') {
                 help = true;
-            } else if (code == '-' && mode == 'e' && arguments.options_ended()) {
-                eval_arguments.push_back(argument.arg_value);
+            } else if (code == '-' && arguments.options_ended() && (mode == 'e' || (has_filename && (mode == 'r' || mode == 'p')))) {
+                program_arguments.push_back(argument.arg_value);
             } else if (code == '-' || code == 'f') {
                 if (has_filename)
                     throw std::runtime_error("Specify only one input filename");
@@ -319,7 +322,7 @@ int main(int argc, char **argv) {
             for (const auto &module : modules)
                 interpreter.import_module(module.library, module.imports);
             if (arguments.options_ended())
-                load_eval_arguments(interpreter, eval_arguments);
+                load_eval_arguments(interpreter, program_arguments);
             if (auto result = interpreter.submit(inline_source))
                 std::cout << *result << '\n';
             return EXIT_SUCCESS;
@@ -337,7 +340,8 @@ int main(int argc, char **argv) {
             for (const auto &module : modules)
                 interpreter.import_module(module.library, module.imports);
             interpreter.load(*program);
-            auto result = interpreter.call();
+            program_arguments.insert(program_arguments.begin(), input_filename);
+            auto result = interpreter.call_main(program_arguments);
             if (print_result) {
                 std::visit(
                     [](auto value) {

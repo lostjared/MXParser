@@ -490,6 +490,18 @@ namespace mx {
             ref.type = t->element;
             return ref;
         }
+        Value make_argv(const std::vector<std::string> &arguments, const TypePtr &character, const TypePtr &string_pointer) {
+            // Keep argv and its writable strings alive with the loaded program.
+            auto argv = allocate(Type::array(string_pointer, arguments.size() + 1), true);
+            for (size_t i = 0; i < arguments.size(); ++i) {
+                const auto &argument = arguments[i];
+                auto string = allocate(Type::array(character, argument.size() + 1), true);
+                for (size_t j = 0; j < argument.size(); ++j)
+                    store(array_element(string, j), integer(static_cast<unsigned char>(argument[j]), character));
+                store(array_element(argv, i), {string_pointer, string.pointer});
+            }
+            return {Type::pointer(string_pointer), argv.pointer};
+        }
         bool compatible_cell(const Cell &cell, const TypePtr &type) {
             auto t = bare(type);
             return bare(cell.value.type)->kind == t->kind && size_of(cell.value.type) == size_of(t) && floating(cell.value.type) == floating(t);
@@ -1875,5 +1887,26 @@ namespace mx {
         if (std::holds_alternative<std::monostate>(value.data))
             return std::monostate{};
         runtime.fail("public calls return scalar values only; use a C wrapper for object results");
+    }
+    ExecutionValue Interpreter::call_main(const std::vector<std::string> &arguments) {
+        auto &runtime = *implementation;
+        runtime.require(!runtime.in_callback, "cannot reenter interpreter from native callback");
+        auto main = runtime.functions.find("main");
+        if (main == runtime.functions.end() || main->second.function->parameters.empty())
+            return call();
+
+        runtime.location = main->second.function->location;
+        const auto signature = runtime.analyzer.symbols().lookup("main")->type;
+        const auto &parameters = signature->parameters;
+        const auto int_type = Type::scalar_type(S::Int);
+        const auto character = Type::scalar_type(S::Char);
+        const auto string_pointer = Type::pointer(character);
+        const auto argv_type = Type::pointer(string_pointer);
+        runtime.require(bare(signature->element)->equals(*int_type) && parameters.size() == 2 &&
+                            bare(parameters[0])->equals(*int_type) && bare(parameters[1])->equals(*argv_type),
+                        "main with parameters must have signature int main(int argc, char **argv)");
+        runtime.require(arguments.size() <= std::numeric_limits<int32_t>::max(), "too many arguments for main");
+        runtime.remaining = limits.instructions;
+        return runtime.to_public(runtime.invoke("main", {runtime.integer(arguments.size()), runtime.make_argv(arguments, character, string_pointer)}));
     }
 } // namespace mx

@@ -92,6 +92,49 @@ if(NOT status EQUAL 0 OR NOT output STREQUAL "3|${argument}||-f\n" OR NOT errors
     message(FATAL_ERROR "Inline arguments did not round-trip: ${status}\n${output}\n${errors}")
 endif()
 
+file(WRITE "${OUTPUT_DIR}/main-args.c" [=[
+int main(int argc, char **argv) {
+    if (argv[argc] != 0) return 1;
+    if (argc == 1) {
+        lsprintf("%d|%s\n", argc, argv[0]);
+        return 7;
+    }
+    if (argc != 5) return 2;
+    lsprintf("%d|%s|%s|%s|%s|%s\n", argc, argv[0], argv[1], argv[2], argv[3], argv[4]);
+    argv[3][0] = '+';
+    argv[1] = argv[3];
+    lsprintf("%s\n", argv[1]);
+    return 7;
+}
+]=])
+foreach(mode IN ITEMS -r -p)
+    set(expected "5|main-args.c|${argument}||-f|--\n+f\n")
+    if(mode STREQUAL "-p")
+        string(APPEND expected "Result: 7\n")
+    endif()
+    execute_process(COMMAND "${PARSER}" "${mode}" main-args.c -- "${argument}" "" "-f" "--"
+        WORKING_DIRECTORY "${OUTPUT_DIR}"
+        RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE errors TIMEOUT 10)
+    string(REPLACE "\r\n" "\n" output "${output}")
+    if(NOT status EQUAL 0 OR NOT output STREQUAL expected OR NOT errors STREQUAL "")
+        message(FATAL_ERROR "File arguments did not round-trip: ${status}\n${output}\n${errors}")
+    endif()
+endforeach()
+
+foreach(input IN ITEMS ./main-args.c program.c)
+    set(expected "Result: 7\n")
+    if(input STREQUAL "./main-args.c")
+        string(PREPEND expected "1|${input}\n")
+    endif()
+    execute_process(COMMAND "${PARSER}" -p -f "${input}"
+        WORKING_DIRECTORY "${OUTPUT_DIR}"
+        RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE errors TIMEOUT 10)
+    string(REPLACE "\r\n" "\n" output "${output}")
+    if(NOT status EQUAL 0 OR NOT output STREQUAL expected OR NOT errors STREQUAL "")
+        message(FATAL_ERROR "File execution without arguments failed: ${status}\n${output}\n${errors}")
+    endif()
+endforeach()
+
 function(check_eval_error diagnostic)
     execute_process(COMMAND "${PARSER}" ${ARGN}
         WORKING_DIRECTORY "${OUTPUT_DIR}"
