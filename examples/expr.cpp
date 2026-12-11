@@ -9,6 +9,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -209,13 +211,31 @@ namespace {
         declarations += "0};";
         interpreter.submit(declarations);
     }
+
+    std::string read_helpers(const std::vector<std::string> &filenames) {
+        std::string source;
+        for (const auto &filename : filenames) {
+            std::ifstream file(native_path(filename));
+            if (!file)
+                throw std::runtime_error("Could not open helper file: " + filename);
+            try {
+                source.append(std::istreambuf_iterator<char>(file), {});
+            } catch (const std::ios_base::failure &) {
+                throw std::runtime_error("Could not read helper file: " + filename);
+            }
+            source += '\n';
+        }
+        return source;
+    }
 } // namespace
 
 int main(int argc, char **argv) {
     arg::Argz<std::string> arguments(argc, argv);
     auto add_flag = [&](char code, const std::string &name, const std::string &description) { arguments.addFlag(code, description).addFlag(code, name, description); };
     auto add_value = [&](char code, const std::string &name, const std::string &description) { arguments.addFlagValue(code, description).addFlagValue(code, name, description); };
-    add_flag('h', "help", "Show usage and options");
+    arguments.addFlag('?', "help", "Show usage and options");
+    arguments.addFlag('h', "Load helper source files (with no filenames, show help)");
+    arguments.addFlagValue('h', "helpers", "Load one or more helper source files");
     add_flag('s', "syntax", "Print expression syntax");
     add_flag('S', "syntax-program", "Print translation-unit syntax");
     add_flag('c', "check-program", "Validate a translation unit");
@@ -231,8 +251,8 @@ int main(int argc, char **argv) {
 
     auto usage = [&](std::ostream &output) {
         output << "Usage: " << argv[0] << " [mode] [-f filename | filename] [--module name[,name...] [--imports header.ls-h[,header.ls-h...]]]\n"
-               << "       " << argv[0] << " [-m modules] (-r | -p) [-f] filename [--args0] [-- [args...]]\n"
-               << "       " << argv[0] << " -e 'source' [--module name[,name...]] [--instructions count] [--args0] [-- [args...]]\n"
+               << "       " << argv[0] << " [-m modules] (-r | -p) [-f] filename [-h helper.c ...] [--args0] [-- [args...]]\n"
+               << "       " << argv[0] << " -e 'source' [-m modules] [-h helper.c ...] [--instructions count] [--args0] [-- [args...]]\n"
                << "Without arguments, starts the REPL. File modes require a filename.\n"
                << "Select one mode; --repl accepts an optional preload filename.\n"
                << "In -e mode, arguments after -- start at argv[0].\n"
@@ -243,6 +263,7 @@ int main(int argc, char **argv) {
     char mode = 0;
     std::string input_filename;
     std::string inline_source;
+    std::vector<std::string> helper_filenames;
     std::vector<std::string> program_arguments;
     std::string module_option, imports_option;
     std::vector<mx::ModulePaths> modules;
@@ -251,12 +272,31 @@ int main(int argc, char **argv) {
     bool args_from_stdin = false;
     mx::ExecutionLimits limits;
     bool help = false;
+    bool reading_helpers = false;
     try {
         arg::Argument<std::string> argument;
         int code;
         while ((code = arguments.proc(argument)) != -1) {
-            if (code == 'h') {
+            if (reading_helpers && code == '-' && !arguments.options_ended()) {
+                helper_filenames.push_back(argument.arg_value);
+                continue;
+            }
+            reading_helpers = false;
+            if (code == '?') {
                 help = true;
+            } else if (code == 'h') {
+                if (argument.arg_name == "helpers") {
+                    helper_filenames.push_back(argument.arg_value);
+                    reading_helpers = true;
+                } else {
+                    // Argz counts arguments after argv[0].
+                    const auto next = arguments.count() + 1;
+                    if (next < static_cast<size_t>(argc)) {
+                        const std::string_view token(argv[next]);
+                        reading_helpers = token.size() < 2 || token.front() != '-';
+                    }
+                    help = help || !reading_helpers;
+                }
             } else if (code == '0') {
                 args_from_stdin = true;
             } else if (code == '-' && arguments.options_ended() && (mode == 'e' || (has_filename && (mode == 'r' || mode == 'p')))) {
@@ -302,6 +342,11 @@ int main(int argc, char **argv) {
             throw std::runtime_error("--eval cannot be combined with an input filename");
         if (mode != 0 && mode != 'i' && mode != 'e' && !has_filename)
             throw std::runtime_error("This mode requires an input filename");
+        if (!helper_filenames.empty() && mode != 'e' && mode != 'r' && mode != 'p')
+            throw std::runtime_error("--helpers requires --run-program, --print-result, or --eval");
+        for (const auto &filename : helper_filenames)
+            if (filename.empty())
+                throw std::runtime_error("Helper filename must not be empty");
         if (args_from_stdin && mode != 'r' && mode != 'p' && mode != 'e')
             throw std::runtime_error("--args0 requires --run-program, --print-result, or --eval");
         if (module_option.empty() && !imports_option.empty())
@@ -347,6 +392,10 @@ int main(int argc, char **argv) {
             mx::Interpreter interpreter(limits);
             for (const auto &module : modules)
                 interpreter.import_module(module.library, module.imports);
+            if (!helper_filenames.empty()) {
+                std::istringstream source(read_helpers(helper_filenames));
+                interpreter.load(source);
+            }
             if (arguments.options_ended() || args_from_stdin)
                 load_eval_arguments(interpreter, program_arguments);
             if (auto result = interpreter.submit(inline_source))
@@ -363,7 +412,14 @@ int main(int argc, char **argv) {
             mx::Interpreter interpreter(limits);
             for (const auto &module : modules)
                 interpreter.import_module(module.library, module.imports);
-            interpreter.load(file);
+            if (helper_filenames.empty()) {
+                interpreter.load(file);
+            } else {
+                auto source = read_helpers(helper_filenames);
+                source.append(std::istreambuf_iterator<char>(file), {});
+                std::istringstream combined(std::move(source));
+                interpreter.load(combined);
+            }
             program_arguments.insert(program_arguments.begin(), input_filename);
             auto result = interpreter.call_main(program_arguments);
             if (print_result) {

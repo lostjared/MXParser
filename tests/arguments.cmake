@@ -83,6 +83,29 @@ check_eval("0\n" -e "argc" --)
 check_eval("1\n" -e "argv[argc] == 0" -- first second)
 check_eval("17\n" -e "(argc + 15)" -- --help --)
 
+file(WRITE "${OUTPUT_DIR}/helper types.c" [=[
+typedef struct { int value; } Item;
+Item shared = { 38 };
+]=])
+file(APPEND "${OUTPUT_DIR}/helper types.c" "// This file ends without a newline.")
+file(WRITE "${OUTPUT_DIR}/helper-functions.c" [=[
+int add(int step) {
+    shared.value += step;
+    return shared.value;
+}
+]=])
+file(WRITE "${OUTPUT_DIR}/helpers-main.c" [=[
+int main(int argc, char **argv) {
+    Item item = { add(argc) };
+    lsprintf("%d|%d|%s\n", item.value, shared.value, argv[1]);
+    return item.value;
+}
+]=])
+check_eval("40\n" -e "add(argc)" -h "helper types.c" helper-functions.c -- first second)
+check_eval("42\n" --helpers "helper types.c" helper-functions.c -e "add(4)")
+check_eval("40|40|user\n" -r helpers-main.c -h "helper types.c" helper-functions.c -- user)
+check_eval("40|40|user\nResult: 40\n" -p -f helpers-main.c --helpers "helper types.c" helper-functions.c -- user)
+
 set(argument [=[quotes " and backslash \; hello
 second line]=])
 execute_process(COMMAND "${PARSER}" -e [=[lsprintf("%d|%s|%s|%s\n", argc, argv[0], argv[1], argv[2]);]=]
@@ -190,6 +213,8 @@ check_eval_error("Select only one mode" --repl -e "6 * 7")
 check_eval_error("requires --run-program" --args0 --repl)
 check_eval_error("only one source string" -e 1 --eval 2)
 check_eval_error("input filename" -e "6 * 7" program.c)
+check_eval_error("Could not open helper file: missing.c" -e "1" -h missing.c)
+check_eval_error("--helpers requires" --check-program program.c --helpers helper-functions.c)
 check_eval_error("^Exception:" -e "1 +")
 check_eval_error("^Semantic error:" -e "missing()")
 check_eval_error("division by zero" -e "1 / 0")

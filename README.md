@@ -170,13 +170,14 @@ cmake --build build/cmake
 
 | Short | Long | Action |
 |-------|------|--------|
-| `-h` | `--help` | Show usage and options |
+| `-h` (alone) | `--help` | Show usage and options |
 | `-s` | `--syntax` | Print expression syntax |
 | `-S` | `--syntax-program` | Print translation-unit syntax |
 | `-c` | `--check-program` | Validate a translation unit |
 | `-r` | `--run-program` | Execute `main` |
 | `-p` | `--print-result` | Execute `main` and print its result |
 | `-e 'source'` | `--eval 'source'` | Evaluate inline source and print its expression value |
+| `-h file.c ...` | `--helpers file.c ...` | Load helper source files in run, print-result, or eval mode |
 | `-i` | `--repl` | Start the REPL, optionally preloading a file |
 | `-f filename` | `--file filename` | Select the input file |
 | `-m cstd,graphics` | `--module cstd,graphics` | Load one or more native modules by name or shared-library path |
@@ -219,6 +220,18 @@ Statements can write to standard output with `lsprintf`.
 ./build/cmake/ls-c -e '6 * 7'
 ./build/cmake/ls-c --eval '{ int n = 6 * 7; lsprintf("answer=%d\n", n); }'
 ./build/cmake/ls-c --eval='-6 * 7'  # Attach source that starts with a dash
+```
+
+Use `-h` or `--helpers` to share functions, structs, typedefs, and globals
+across source files. The helper list runs up to the next option or `--`.
+ls-C reads the files in the order listed as one translation unit, before
+the main file or inline source. Put dependencies first or declare them
+before use. In run and print-result modes, give the main filename before
+the helper list or select it with `-f`.
+
+```bash
+ls-c -m cstd -r file1.c -h file2.c file3.c
+ls-c -m cstd -e 'helper_function()' --helpers file2.c file3.c
 ```
 
 Pass arguments after `--` or through `--args0` to make them available to the
