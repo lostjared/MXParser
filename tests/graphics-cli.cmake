@@ -13,3 +13,10 @@ string(REPLACE "\r\n" "\n" output "${output}")
 if(NOT status EQUAL 0 OR NOT output STREQUAL "Result: 0\n" OR NOT errors STREQUAL "")
     message(FATAL_ERROR "Program graphics failed: ${status}\n${output}\n${errors}")
 endif()
+
+execute_process(COMMAND "${PARSER}" -m "cstd,graphics" -e "cstd_abs(-41) + gfx_open(\"Both modules\",64,64)"
+    WORKING_DIRECTORY "${OUTPUT_DIR}" RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE errors TIMEOUT 10)
+string(REPLACE "\r\n" "\n" output "${output}")
+if(NOT status EQUAL 0 OR NOT output STREQUAL "42\n" OR NOT errors STREQUAL "")
+    message(FATAL_ERROR "Combined cstd and graphics import failed: ${status}\n${output}\n${errors}")
+endif()

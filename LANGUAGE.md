@@ -492,6 +492,11 @@ Load it together with its library:
 ```
 
 The filename extension is arbitrary; choose the platform's library filename.
+For a header named after its library, such as `example.ls-h` beside
+`libexample.so`, `--module` finds the header automatically. Pass multiple
+module names or paths in one comma-separated list, such as `--module cstd,graphics`.
+Optional `--imports` entries correspond to modules in list order. An empty
+entry uses automatic header lookup.
 The header contains comments and import prototypes only, with no definitions,
 typedefs, storage specifiers, or ordinary declarations. The library path comes
 from the command/API, not from the header. Empty `()` import lists are normalized

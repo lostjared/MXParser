@@ -179,8 +179,8 @@ cmake --build build/cmake
 | `-e 'source'` | `--eval 'source'` | Evaluate inline source and print its expression value |
 | `-i` | `--repl` | Start the REPL, optionally preloading a file |
 | `-f filename` | `--file filename` | Select the input file |
-| `-m library` | `--module library` | Load a native library by path with `--imports`, or use `--module cstd` to locate the standard library automatically |
-| `-H header.ls-h` | `--imports header.ls-h` | Import the native library's function declarations |
+| `-m cstd,graphics` | `--module cstd,graphics` | Load one or more native modules by name or shared-library path |
+| `-H header.ls-h` | `--imports header.ls-h` | Override the import header for each module, in the same order |
 | `-n count` | `--instructions count` | Set the execution budget; 0 disables it for a long-running game or REPL session |
 
 Choose one mode. A filename can also be positional, so `ls-c -r example.c`
@@ -544,9 +544,8 @@ $> cstd_strstr_index("hello", "lo")
 ```
 
 The same options work with `--run-program program.c` and `--print-result program.c`.
-To select a specific `cstd` library, pass its path to `--module`. Use `--imports`
-to override the declaration file. Use `cstd_printf` and `cstd_scanf` for
-formatted console I/O, or `lsprintf` for formatted output without a module.
+Use `cstd_printf` and `cstd_scanf` for formatted console I/O, or `lsprintf`
+for formatted output without a module.
 
 - String lengths and search positions count bytes. Search functions ending in
   `_index` return a zero-based index or `-1` when the search misses.
@@ -571,9 +570,22 @@ formatted console I/O, or `lsprintf` for formatted output without a module.
 The optional [SDL3 graphics demo](examples/graphics/README.md) provides a window,
 persistent drawing canvas, colored points/rectangles, images, text, and simple
 keyboard/mouse/quit events through `graphics.ls-h`. Build it with
-`-DWITH_SDL3_DEMO=ON`. To load a module when running a regular program, pass
-`--module library-path --imports header.ls-h` alongside `--run-program` or
-`--print-result`. Those options also work with `--repl`, including preloaded code.
+`-DWITH_SDL3_DEMO=ON`.
+
+Pass a comma-separated list of module names or shared-library paths to
+`--module` or `-m`. This works with file execution, `--eval`, and the REPL.
+
+```sh
+ls-c --module cstd,graphics --run-program program.c
+ls-c -m cstd,graphics --repl
+```
+
+For a bare module name, `ls-c` looks beside the executable, in its installed
+library directory, and in the current working directory. It looks for a matching
+`.ls-h` header beside the library and in the installed `share/ls-c` directory.
+For example, `graphics` finds `libls-graphics.so` and `graphics.ls-h` on Linux.
+Use `--imports` to override header discovery. Supply one comma-separated entry
+per module and leave any entry empty to use automatic lookup for that module.
 
 The playable [Tetris example](examples/graphics/tetris.md) is written entirely in
 ls-C and uses this module. Build with `-DWITH_SDL3_DEMO=ON`, then run the

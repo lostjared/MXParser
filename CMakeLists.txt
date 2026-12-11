@@ -84,20 +84,31 @@ mxparser_warnings(test-parser)
 add_executable(parser-test parser-test.cpp)
 add_executable(ls-c examples/expr.cpp examples/repl.cpp)
 if(WIN32)
-    set(cstd_library_dir "${CMAKE_INSTALL_FULL_BINDIR}")
+    set(ls_c_module_library_dir "${CMAKE_INSTALL_FULL_BINDIR}")
 else()
-    set(cstd_library_dir "${CMAKE_INSTALL_FULL_LIBDIR}")
+    set(ls_c_module_library_dir "${CMAKE_INSTALL_FULL_LIBDIR}")
 endif()
-file(RELATIVE_PATH cstd_imports_path "${cstd_library_dir}" "${CMAKE_INSTALL_FULL_DATADIR}/ls-c/cstd.ls-h")
-file(RELATIVE_PATH cstd_library_path "${CMAKE_INSTALL_FULL_BINDIR}" "${cstd_library_dir}")
+file(RELATIVE_PATH ls_c_module_imports_path "${ls_c_module_library_dir}" "${CMAKE_INSTALL_FULL_DATADIR}/ls-c")
+file(RELATIVE_PATH ls_c_module_library_path "${CMAKE_INSTALL_FULL_BINDIR}" "${ls_c_module_library_dir}")
 target_compile_definitions(ls-c PRIVATE
-    "LS_C_INSTALLED_CSTD_IMPORTS=\"${cstd_imports_path}\""
-    "LS_C_INSTALLED_CSTD_LIBDIR=\"${cstd_library_path}\"")
+    "LS_C_INSTALLED_MODULE_IMPORTDIR=\"${ls_c_module_imports_path}\""
+    "LS_C_INSTALLED_MODULE_LIBDIR=\"${ls_c_module_library_path}\"")
+function(ls_c_module target header)
+    get_filename_component(header_name "${header}" NAME)
+    add_custom_target(${target}-imports
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/${header}" "$<TARGET_FILE_DIR:${target}>/${header_name}"
+        DEPENDS ${target} VERBATIM)
+    add_dependencies(ls-c ${target}-imports)
+    install(TARGETS ${target}
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(FILES "${header}" DESTINATION ${CMAKE_INSTALL_DATADIR}/ls-c)
+endfunction()
 if(WITH_NATIVE_MODULES)
-    add_custom_target(cstd-imports
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/modules/cstd/cstd.ls-h" "$<TARGET_FILE_DIR:cstd>/cstd.ls-h"
-        DEPENDS cstd VERBATIM)
-    add_dependencies(ls-c cstd-imports)
+    ls_c_module(cstd modules/cstd/cstd.ls-h)
+endif()
+if(WITH_SDL3_DEMO)
+    ls_c_module(ls-graphics examples/graphics/graphics.ls-h)
 endif()
 add_executable(native-example examples/native.cpp)
 target_link_libraries(native-example PRIVATE mxparser MXLex::mxlex)
@@ -175,13 +186,6 @@ install(FILES
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/mxparser
 )
 install(FILES cmake/FindLibFFI.cmake DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/mxparser)
-
-if(WITH_NATIVE_MODULES)
-    install(TARGETS cstd
-        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-    install(FILES modules/cstd/cstd.ls-h DESTINATION ${CMAKE_INSTALL_DATADIR}/ls-c)
-endif()
 
 include(CTest)
 if(BUILD_TESTING)

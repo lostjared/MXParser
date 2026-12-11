@@ -243,7 +243,7 @@ namespace mx {
             return text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
         }
     } // namespace
-    int run_repl(const char *filename, const char *module_path, const char *imports_path, ExecutionLimits limits) {
+    int run_repl(const char *filename, const std::vector<ModulePaths> &modules, ExecutionLimits limits) {
         try {
             LineReader reader;
             auto make_interpreter = [limits] {
@@ -252,8 +252,8 @@ namespace mx {
                 return interpreter;
             };
             auto interpreter = make_interpreter();
-            if (module_path && imports_path)
-                interpreter->import_module(module_path, imports_path);
+            for (const auto &module : modules)
+                interpreter->import_module(module.library, module.imports);
             if (filename) {
                 std::ifstream input(filename);
                 if (!input)
