@@ -1,5 +1,6 @@
 file(MAKE_DIRECTORY "${OUTPUT_DIR}")
 file(WRITE "${OUTPUT_DIR}/program.c" "int main(void) { return 7; }\n")
+file(WRITE "${OUTPUT_DIR}/program 雪.c" "int main(void) { return 7; }\r\n")
 file(WRITE "${OUTPUT_DIR}/expression.c" "1+2;\n")
 file(WRITE "${OUTPUT_DIR}/session.txt" "main()\n:quit\n")
 file(WRITE "${OUTPUT_DIR}/-program.c" "int main(void) { return 7; }\n")
@@ -10,7 +11,7 @@ foreach(pair IN ITEMS "s;syntax" "S;syntax-program" "c;check-program" "r;run-pro
     if(short STREQUAL "s")
         set(input "${OUTPUT_DIR}/expression.c")
     else()
-        set(input "${OUTPUT_DIR}/program.c")
+        set(input "${OUTPUT_DIR}/program 雪.c")
     endif()
     execute_process(COMMAND "${PARSER}" "--${long}" "${input}"
         INPUT_FILE "${OUTPUT_DIR}/session.txt" WORKING_DIRECTORY "${OUTPUT_DIR}"

@@ -1,3 +1,13 @@
+find_package(unofficial-libffi QUIET CONFIG)
+if(TARGET unofficial::libffi::libffi)
+    if(NOT TARGET LibFFI::LibFFI)
+        add_library(LibFFI::LibFFI INTERFACE IMPORTED)
+        set_property(TARGET LibFFI::LibFFI PROPERTY INTERFACE_LINK_LIBRARIES unofficial::libffi::libffi)
+    endif()
+    set(LibFFI_FOUND TRUE)
+    return()
+endif()
+
 find_package(PkgConfig QUIET)
 if(PkgConfig_FOUND)
     pkg_check_modules(PC_LIBFFI QUIET libffi)

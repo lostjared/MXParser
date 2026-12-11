@@ -58,13 +58,18 @@ if extra_prefixes:
         + [os.environ.get("PKG_CONFIG_PATH", "")]
     )
 
-search_prefixes = extra_prefixes + [Path("/usr/local"), Path("/usr")]
+search_prefixes = extra_prefixes
+if not platform.is_windows:
+    search_prefixes += [Path("/usr/local"), Path("/usr")]
 
 project = Project("MXParser", root_dir=project_dir)
-env = project.Environment(toolchain=find_c_toolchain())
+toolchain = find_c_toolchain()
+windows_abi = toolchain.abi if platform.is_windows else None
+env = project.Environment(toolchain=toolchain)
 env.cxx.set_standard(23)
-env.set_variant(get_var("VARIANT", "release"))
-env.cxx.flags.extend(["-Wall", "-Wextra", "-pedantic"])
+variant = get_var("VARIANT", "release")
+env.set_variant(variant)
+env.cxx.flags.extend(["/W4"] if windows_abi == "msvc" else ["-Wall", "-Wextra", "-pedantic"])
 
 if platform.is_linux:
     env.install.copycmd = ["install", "-D", SourcePath(), TargetPath()]
@@ -78,7 +83,8 @@ def find_mxlex():
 
     for prefix in search_prefixes:
         header = prefix / "include" / "MXLex" / "token.hpp"
-        libraries = [prefix / "lib" / "libmxlex.a", prefix / "lib64" / "libmxlex.a"]
+        filename = "mxlex.lib" if windows_abi == "msvc" else "libmxlex.a"
+        libraries = [prefix / "lib" / filename, prefix / "lib64" / filename]
         library = next((path for path in libraries if path.is_file()), None)
         if header.is_file() and library is not None:
             return ImportedTarget.from_package(
@@ -99,7 +105,6 @@ def find_mxlex():
 mxlex = find_mxlex()
 native_modules = option("WITH_NATIVE_MODULES", default=True)
 if native_modules:
-    env.cxx.flags.append("-DMXPARSER_NATIVE_MODULES")
     libffi = project.find_package("libffi", required=True)
 
 mxparser = project.StaticLibrary(
@@ -120,6 +125,7 @@ mxparser = project.StaticLibrary(
 mxparser.public.include_dirs.append(project_dir)
 mxparser.link(mxlex)
 if native_modules:
+    mxparser.private.defines.append("MXPARSER_NATIVE_MODULES")
     mxparser.link(libffi)
     if platform.is_linux:
         mxparser.link(ImportedTarget.from_package(PackageDescription(name="dl", libraries=["dl"])))
@@ -146,6 +152,11 @@ if option("PROGRAMS", default=True):
     test_parser.link(mxparser)
     parser_test.link(mxparser)
     parse_expr.link(mxparser)
+    stack_reserve = 33554432 if variant == "debug" else 8388608
+    if windows_abi == "msvc":
+        parse_expr.private.link_flags.append(f"/STACK:{stack_reserve}")
+    elif windows_abi == "mingw":
+        parse_expr.private.link_flags.extend(["-municode", f"-Wl,--stack,{stack_reserve}"])
     if native_modules:
         parse_expr.depends(cstd)
     if os.name != "nt":

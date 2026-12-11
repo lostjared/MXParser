@@ -1,4 +1,5 @@
 #include "repl.hpp"
+#include "../source/native_path.hpp"
 #include <MXParser/argx.hpp>
 #include <MXParser/ast.hpp>
 #include <MXParser/interpreter.hpp>
@@ -34,12 +35,12 @@
 
 namespace {
     namespace fs = std::filesystem;
+    using mx::native_path;
 
     std::string utf8_path(const fs::path &path) {
         auto text = path.u8string();
         return {text.begin(), text.end()};
     }
-    fs::path native_path(std::string_view text) { return fs::path(std::u8string(text.begin(), text.end())); }
 
     fs::path executable_path(const char *command) {
         std::error_code error;
@@ -71,7 +72,7 @@ namespace {
             }
         }
 #endif
-        return fs::canonical(command, error);
+        return fs::canonical(native_path(command), error);
     }
 
     std::vector<std::string> split_paths(std::string_view paths, bool allow_empty = false) {
@@ -215,7 +216,7 @@ namespace {
     std::string read_helpers(const std::vector<std::string> &filenames) {
         std::string source;
         for (const auto &filename : filenames) {
-            std::ifstream file(native_path(filename));
+            std::ifstream file(native_path(filename), std::ios::binary);
             if (!file)
                 throw std::runtime_error("Could not open helper file: " + filename);
             try {
@@ -229,7 +230,11 @@ namespace {
     }
 } // namespace
 
+#ifdef _WIN32
+static int run(int argc, char **argv) {
+#else
 int main(int argc, char **argv) {
+#endif
     arg::Argz<std::string> arguments(argc, argv);
     auto add_flag = [&](char code, const std::string &name, const std::string &description) { arguments.addFlag(code, description).addFlag(code, name, description); };
     auto add_value = [&](char code, const std::string &name, const std::string &description) { arguments.addFlagValue(code, description).addFlagValue(code, name, description); };
@@ -403,7 +408,7 @@ int main(int argc, char **argv) {
             return EXIT_SUCCESS;
         }
 
-        std::ifstream file(input_filename);
+        std::ifstream file(native_path(input_filename), std::ios::binary);
         if (!file.is_open()) {
             std::cerr << "Error could not open file: " << input_filename << '\n';
             return EXIT_FAILURE;
@@ -465,3 +470,18 @@ int main(int argc, char **argv) {
     }
     return EXIT_SUCCESS;
 }
+
+#ifdef _WIN32
+int wmain(int argc, wchar_t **argv) {
+    std::vector<std::string> utf8;
+    utf8.reserve(argc);
+    std::vector<char *> arguments;
+    arguments.reserve(static_cast<size_t>(argc) + 1);
+    for (int i = 0; i < argc; ++i) {
+        utf8.push_back(utf8_path(argv[i]));
+        arguments.push_back(utf8.back().data());
+    }
+    arguments.push_back(nullptr);
+    return run(argc, arguments.data());
+}
+#endif

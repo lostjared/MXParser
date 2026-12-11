@@ -90,7 +90,37 @@ cmake --build ../MXLex/build/cmake --parallel
 sudo cmake --install ../MXLex/build/cmake
 ```
 
+### Windows (Visual Studio and vcpkg)
+
+Use an x64 Visual Studio developer shell with C++23 `<generator>` support
+(tested with Visual Studio 2026) and CMake and Ninja on `PATH`. Install MXLex
+with the same compiler, architecture, and build configuration. Set
+`VCPKG_ROOT` to your vcpkg checkout and run these PowerShell commands from
+the MXParser checkout.
+
+```powershell
+& "$env:VCPKG_ROOT/vcpkg.exe" install libffi:x64-windows pcre2:x64-windows
+$prefix = "$env:USERPROFILE/.local"
+cmake -S . -B build/windows -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows "-DCMAKE_PREFIX_PATH=$prefix"
+cmake --build build/windows
+ctest --test-dir build/windows --output-on-failure
+cmake --install build/windows --prefix "$prefix"
+$env:Path = "$env:VCPKG_ROOT/installed/x64-windows/bin;$env:Path"
+& "$prefix/bin/ls-c.exe" --module cstd -e "cstd_sqrt(81.0)"
+```
+
+For the optional graphics module, install `sdl3:x64-windows` and configure
+with `-DWITH_SDL3_DEMO=ON`. For a build without native modules, configure
+with `-DWITH_NATIVE_MODULES=OFF` and omit the vcpkg dependency and toolchain
+steps. Run `ls-c.exe --repl` to use Windows console line editing.
+
 ## Building with Pcons
+
+On Windows, run `python install-mxparser.py` in the same developer shell used
+to install MXLex with Pcons. Make `pkgconf` available on `PATH` and add the
+vcpkg triplet's `lib/pkgconfig` directory to `PKG_CONFIG_PATH`. The installer
+defaults to `%USERPROFILE%\.local`. Use `--prefix` to change the install
+location and `--mxlex-prefix` if MXLex is installed elsewhere.
 
 After installing MXLex, run from the MXParser repository:
 

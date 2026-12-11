@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build MXParser with Pcons and install it under /usr/local by default."""
+"""Build MXParser with Pcons and install it to a local prefix."""
 
 import argparse
 import os
@@ -18,6 +18,11 @@ def install_files(stage: Path, prefix: Path) -> None:
 
     for source in files:
         target = prefix / source.relative_to(stage)
+        if os.name == "nt":
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+            continue
+
         existing_dir = target.parent
         while not existing_dir.exists():
             existing_dir = existing_dir.parent
@@ -32,7 +37,8 @@ def install_files(stage: Path, prefix: Path) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--prefix", type=Path, default=Path("/usr/local"))
+    default_prefix = Path.home() / ".local" if os.name == "nt" else Path("/usr/local")
+    parser.add_argument("--prefix", type=Path, default=default_prefix)
     parser.add_argument(
         "--mxlex-prefix", type=Path,
         help="prefix where MXLex is installed (defaults to --prefix)",
@@ -52,10 +58,11 @@ def main() -> int:
     try:
         with TemporaryDirectory(prefix="mxparser-install-") as work:
             stage = Path(work) / "stage"
+            build_dir = "build/pcons-install-windows" if os.name == "nt" else "build/pcons-install"
             subprocess.run(
                 [
                     *command,
-                    "-B", "build/pcons-install",
+                    "-B", build_dir,
                     "--reconfigure",
                     f"PREFIX={mxlex_prefix}",
                     f"PCONS_INSTALL_PREFIX={stage}",

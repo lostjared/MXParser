@@ -1041,5 +1041,5 @@ namespace mx {
         return result;
     }
 
-    void Parser::error_message(const std::string &message, int line) { std::println("MXParser: Error: {} on Line: {}", message, line); }
+    void Parser::error_message(const std::string &message, int line) { std::cout << "MXParser: Error: " << message << " on Line: " << line << '\n'; }
 } // namespace mx

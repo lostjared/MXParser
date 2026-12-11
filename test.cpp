@@ -3,19 +3,18 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
-#include <print>
 #include <string>
 
 int main(int argc, char **argv) {
     if (argc != 2) {
-        std::println("Requires one argument:\n{} fliename", argv[1]);
+        std::cout << "Requires one argument:\n" << argv[0] << " filename\n";
         return EXIT_FAILURE;
     }
 
     std::fstream file;
     file.open(argv[1], std::ios::in);
     if (!file.is_open()) {
-        std::println("Enter  a valid filename: {}\n", argv[1]);
+        std::cout << "Enter a valid filename: " << argv[1] << "\n\n";
         return EXIT_FAILURE;
     }
     try {
@@ -59,6 +58,6 @@ int main(int argc, char **argv) {
             }
         }
     } catch (mx::ScannerError &e) {
-        std::println("Exception: {}", e.what());
+        std::cout << "Exception: " << e.what() << '\n';
     }
 }

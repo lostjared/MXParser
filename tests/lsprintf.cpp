@@ -64,7 +64,7 @@ int main() {
     accepts(R"(int main(void){return lsprintf("%d %i %u %o %x %X", -12, 34, 4294967295u, 9u, 255u, 255u);})", native("%d %i %u %o %x %X", -12, 34, 4294967295u, 9u, 255u, 255u));
     accepts(R"(int main(void){return lsprintf("%+08d|%-6d|%#x|%#o|%.0d", -12, 3, 255u, 9u, 0);})", native("%+08d|%-6d|%#x|%#o|%.0d", -12, 3, 255u, 9u, 0));
     accepts(R"(int main(void){return lsprintf("%hhd %hd %ld %lld %ju %zu %td", 255, 65535, -12L, -13LL, 18446744073709551615UL, sizeof(int), -14L);})", native("%hhd %hd %ld %lld %ju %zu %td", 255, 65535, -12L, -13LL, UINT64_MAX, size_t(4), ptrdiff_t(-14)));
-    accepts(R"(int main(void){return lsprintf("%hhu %hu %lu %llu %jd %zd %tu", -1, -1, 18446744073709551615UL, 18446744073709551615ULL, -12L, -13L, 14UL);})", native("%hhu %hu %lu %llu %jd %zd %tu", -1, -1, UINT64_MAX, static_cast<unsigned long long>(UINT64_MAX), intmax_t(-12), ptrdiff_t(-13), size_t(14)));
+    accepts(R"(int main(void){return lsprintf("%hhu %hu %lu %llu %jd %zd %tu", -1, -1, 18446744073709551615UL, 18446744073709551615ULL, -12L, -13L, 14UL);})", "255 65535 18446744073709551615 18446744073709551615 -12 -13 14");
     accepts(R"(int main(void){return lsprintf("%f|%F|%.2e|%.2E|%.4g|%.4G|%a|%A", 1.25, 2.5, 12.5, 12.5, 1234.5, 1234.5, 1.25, 1.25);})", native("%f|%F|%.2e|%.2E|%.4g|%.4G|%a|%A", 1.25, 2.5, 12.5, 12.5, 1234.5, 1234.5, 1.25, 1.25));
     accepts(R"(int main(void){float f=1.25f;return lsprintf("%.2f %lf %.2Lf %La", f, 2.5, 3.25L, 1.25L);})", native("%.2f %lf %.2Lf %La", 1.25, 2.5, 3.25L, 1.25L));
     accepts(R"(int main(void){return lsprintf("[%*.*f][%*s][%.*s][%.*f]", 9, 3, 1.25, -5, "x", 2, "abcd", -1, 1.25);})", native("[%*.*f][%*s][%.*s][%.*f]", 9, 3, 1.25, -5, "x", 2, "abcd", -1, 1.25));

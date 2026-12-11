@@ -1,5 +1,6 @@
 #include "repl.hpp"
 #include "MXParser/interpreter.hpp"
+#include "../source/native_path.hpp"
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -255,7 +256,7 @@ namespace mx {
             for (const auto &module : modules)
                 interpreter->import_module(module.library, module.imports);
             if (filename) {
-                std::ifstream input(filename);
+                std::ifstream input(native_path(filename), std::ios::binary);
                 if (!input)
                     throw std::runtime_error(std::string("Cannot open file: ") + filename);
                 interpreter->submit(std::string(std::istreambuf_iterator<char>(input), {}));

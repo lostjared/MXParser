@@ -4,6 +4,7 @@
 #include <sstream>
 
 #ifdef MXPARSER_NATIVE_MODULES
+#include "native_path.hpp"
 #include <array>
 #include <cstring>
 #include <exception>
@@ -21,7 +22,6 @@
 namespace mx {
     namespace {
         using S = ScalarKind;
-        std::filesystem::path native_path(const std::string &text) { return std::filesystem::path(std::u8string(text.begin(), text.end())); }
         const Type &bare(const TypePtr &type) { return type->unqualified(); }
         bool input_string(const TypePtr &type) {
             const auto &t = bare(type);
