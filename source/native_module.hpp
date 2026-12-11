@@ -4,7 +4,7 @@
 
 namespace mx {
     enum class CstdOperation {
-        None, Allocate, AllocateZeroed, Free, Print, PrintString, PrintBounded, PrintFile, Scan, ScanString, ScanFile, ReadLine
+        None, Allocate, AllocateZeroed, Free, Print, PrintString, PrintBounded, PrintFile, Scan, ScanString, ScanFile, ReadLine, ReadBlock, WriteBlock
     };
     inline bool variadic(CstdOperation operation) {
         return operation >= CstdOperation::Print && operation <= CstdOperation::ScanFile;

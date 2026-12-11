@@ -88,11 +88,15 @@ namespace mx {
                 return matches(O::AllocateZeroed, pointer, {size, size});
             if (name == "cstd_free")
                 return matches(O::Free, void_type, {pointer});
+            const auto handle = Type::scalar_type(S::UnsignedLongLong);
+            if (name == "cstd_fread")
+                return matches(O::ReadBlock, size, {pointer, size, size, handle});
+            if (name == "cstd_fwrite")
+                return matches(O::WriteBlock, size, {Type::pointer(Type::qualified(void_type, {.is_const = true})), size, size, handle});
             if (!has_ellipsis && name != "cstd_fgets")
                 return O::None;
 
             const auto number = Type::scalar_type(S::Int);
-            const auto handle = Type::scalar_type(S::UnsignedLongLong);
             const auto character = Type::scalar_type(S::Char);
             const auto buffer = Type::pointer(character);
             const auto text = Type::pointer(Type::qualified(character, {.is_const = true}));
@@ -137,18 +141,20 @@ namespace mx {
             }
             Module(const Module &) = delete;
             Module &operator=(const Module &) = delete;
-            void (*symbol(const std::string &name))() {
+            void (*symbol(const std::string &name, bool required = true))() {
 #ifdef _WIN32
                 auto address = GetProcAddress(handle, name.c_str());
-                if (!address)
+                if (!address && required)
                     throw std::runtime_error("cannot find module symbol: " + name);
                 return reinterpret_cast<void (*)()>(address);
 #else
                 dlerror();
                 auto address = dlsym(handle, name.c_str());
                 auto error = dlerror();
-                if (error || !address)
+                if (required && (error || !address))
                     throw std::runtime_error("cannot find module symbol " + name + (error ? ": " + std::string(error) : ""));
+                if (error)
+                    return nullptr;
                 return reinterpret_cast<void (*)()>(address);
 #endif
             }
@@ -389,13 +395,25 @@ namespace mx {
         auto module = std::make_shared<Module>(module_path);
         NativeModuleImports imports;
         imports.declarations = program->to_string();
+        const bool standard_streams = module->symbol("cstd_interpreter_standard_streams", false) != nullptr;
+        if (standard_streams) {
+            const std::pair<const char *, unsigned long long> handles[] = {
+                {"stdin", cstd_stdin_handle}, {"stdout", cstd_stdout_handle}, {"stderr", cstd_stderr_handle},
+            };
+            for (const auto &[stream, handle] : handles)
+                imports.declarations += std::string("const unsigned long long ") + stream + " = " + std::to_string(handle) + "ULL;\n";
+        }
         for (size_t i = 0; i < program->declarations.size(); ++i) {
             auto &function = dynamic_cast<FunctionNode &>(*program->declarations[i]);
             auto name = function.name.get_token();
             auto signature = analyzer.symbols().lookup(name)->type;
             const auto operation = cstd_operation(name, signature, ellipses[i]);
             if (operation != CstdOperation::None) {
-                const bool file = operation == CstdOperation::PrintFile || operation == CstdOperation::ScanFile || operation == CstdOperation::ReadLine;
+                const bool block = operation == CstdOperation::ReadBlock || operation == CstdOperation::WriteBlock;
+                const bool file = operation == CstdOperation::PrintFile || operation == CstdOperation::ScanFile ||
+                                  operation == CstdOperation::ReadLine || block;
+                if (block && !standard_streams)
+                    throw std::runtime_error("module does not support cstd block I/O: " + name);
                 if (!file)
                     module->symbol(operation >= CstdOperation::Print ? "cstd_interpreter_stream" : "cstd_interpreter_memory");
                 imports.functions.push_back({name, signature, {}, operation, file ? bind_stream_access(module) : CstdFileAccess{}});

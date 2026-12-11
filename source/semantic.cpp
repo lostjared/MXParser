@@ -242,10 +242,12 @@ namespace mx {
         Implementation() {
             auto character = Type::qualified(Type::scalar_type(S::Char), {.is_const = true});
             auto signature = Type::function(Type::scalar_type(S::Int), {Type::pointer(character)});
-            auto symbol = entry(SemanticSymbolKind::Function, signature, {});
-            symbol->builtin = true;
-            table.enter(0, "lsprintf", symbol);
-            external_functions["lsprintf"] = symbol;
+            for (const auto *name : {"lsprintf", "printf"}) {
+                auto symbol = entry(SemanticSymbolKind::Function, signature, {});
+                symbol->builtin = true;
+                table.enter(0, name, symbol);
+                external_functions[name] = symbol;
+            }
         }
         struct Scope {
             SemanticSymbolTable &table;
@@ -804,7 +806,7 @@ namespace mx {
                 const auto &name = static_cast<const VariableNode &>(*node->callee).var.get_token();
                 const bool variadic = builtin || variadic_imports.contains(name);
                 if (builtin)
-                    require(!node->arguments.empty(), where, "lsprintf requires a format string");
+                    require(!node->arguments.empty(), where, name + " requires a format string");
                 const auto fixed = signature->parameters.size();
                 require(variadic ? fixed <= node->arguments.size() : fixed == node->arguments.size(), where,
                         "Function call argument count does not match prototype");
@@ -846,9 +848,10 @@ namespace mx {
         }
 
         void declare_function(const std::string &name, TypePtr signature, const SourceLocation &where, bool definition, bool internal, size_t scope) {
-            require(name != "lsprintf", where, "lsprintf is a reserved built-in function; no declaration is needed");
             auto current = table.at_scope(scope, name);
             auto linked = external_functions.find(name);
+            require(linked == external_functions.end() || !linked->second->builtin, where,
+                    name + " is a reserved built-in function; no declaration is needed");
             auto symbol = current ? current : linked == external_functions.end() ? SemanticSymbolTable::Entry{} : linked->second;
             auto global = table.at_scope(0, name);
             require(!global || global->kind != SemanticSymbolKind::Object, where, "Function conflicts with object: " + name);

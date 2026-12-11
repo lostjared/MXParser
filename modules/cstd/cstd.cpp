@@ -40,6 +40,14 @@ namespace {
     template <typename Operation>
     auto with_file(Handle handle, Operation operation) {
         const std::lock_guard lock(files_mutex);
+        switch (handle) {
+        case mx::cstd_stdin_handle:
+            return operation(stdin);
+        case mx::cstd_stdout_handle:
+            return operation(stdout);
+        case mx::cstd_stderr_handle:
+            return operation(stderr);
+        }
         auto file = files.find(handle);
         return file == files.end() ? -1 : operation(file->second.get());
     }
@@ -115,6 +123,7 @@ namespace {
 
 // The import loader implements these operations on the interpreter heap.
 CSTD_API void cstd_interpreter_memory(void) {}
+CSTD_API void cstd_interpreter_standard_streams(void) {}
 
 CSTD_API int cstd_interpreter_stream(Handle handle, void *context, mx::CstdStreamOperation operation) {
     return with_file(handle, [&](std::FILE *file) {
@@ -299,7 +308,7 @@ CSTD_API Handle cstd_fopen(const char *path, const char *mode) {
         return 0;
 
     const std::lock_guard lock(files_mutex);
-    if (next_handle == 0)
+    if (next_handle == mx::cstd_stderr_handle)
         return 0;
 
     // Allocate handle storage before fopen so failure cannot truncate the path.
@@ -338,6 +347,8 @@ CSTD_API int cstd_fputs(const char *text, Handle handle) {
 }
 
 CSTD_API int cstd_fflush(Handle handle) {
+    if (handle == mx::cstd_stdin_handle)
+        return -1;
     return with_file(handle, [](std::FILE *file) { return status_result(std::fflush(file)); });
 }
 

@@ -197,13 +197,14 @@ int main(void) {
 
 ## Formatted I/O
 
-Load `--module cstd` to use these functions. File arguments are handles
-returned by `cstd_fopen`.
+Load `--module cstd` to use these functions. Pass a handle returned by
+`cstd_fopen` or one of the standard stream handles. The built-in names
+`printf` and `lsprintf` are aliases and work without loading a module.
 
 | Function | What it does |
 | --- | --- |
 | `cstd_printf(format, ...)` | Writes formatted output to standard output. |
-| `cstd_fprintf(file, format, ...)` | Writes formatted output to an open file. |
+| `cstd_fprintf(stream, format, ...)` | Writes formatted output to a stream. For example, `cstd_fprintf(stderr, "error %d\n", code)` writes to standard error. |
 | `cstd_sprintf(buffer, format, ...)` | Writes formatted output and a terminating NUL to a writable `char` buffer. An undersized buffer raises an execution error. |
 | `cstd_snprintf(buffer, capacity, format, ...)` | Writes at most `capacity - 1` bytes plus a terminating NUL. Returns the full length, so a result of `capacity` or more indicates truncation for a nonzero capacity. With zero capacity, you can pass `0` as the buffer to compute the length. |
 | `cstd_scanf(format, ...)` | Reads formatted input from standard input and assigns through the supplied pointers. |
@@ -246,7 +247,11 @@ int main(void) {
 
 ## Console
 
-Standard input and output are the streams of the ls-C process. Read into an `int` so that all byte values remain distinguishable from the `-1` sentinel.
+The module exposes the ls-C process streams as read-only `unsigned long long`
+handles named `stdin`, `stdout`, and `stderr`. Pass them to file I/O functions just
+as you would a handle returned by `cstd_fopen`. Calling `cstd_fclose` on a
+standard stream returns `-1` and leaves it open. Read single bytes into an `int`
+to distinguish all byte values from the `-1` sentinel.
 
 | Function | What it does | Example |
 | --- | --- | --- |
@@ -257,7 +262,7 @@ Standard input and output are the streams of the ls-C process. Read into an `int
 
 ## Files
 
-Store a file handle in an `unsigned long long`. A failed open returns zero. Operations on a closed or invalid handle return `-1`.
+Store a file handle in an `unsigned long long`. A failed open returns zero.
 
 Choose `"r"` to read an existing file, `"w"` to create or truncate a file, and `"a"` to create a file or append writes at its end. Add `b` for binary I/O and `+` to allow both reading and writing. For example, `"rb"` reads raw bytes and `"w+b"` creates or truncates a binary file for reading and writing. On an update stream, seek between reading and writing. Relative paths are resolved from the process's working directory.
 
@@ -269,6 +274,8 @@ Choose `"r"` to read an existing file, `"w"` to create or truncate a file, and `
 | `cstd_fputc(c, file)` | Writes one byte. Returns the written byte value or `-1` on error. | `cstd_fputc('\n', file);` |
 | `cstd_fputs(text, file)` | Writes a string as given. It returns a nonnegative value on success or `-1` on error. | `cstd_fputs("status=ok\n", file);` |
 | `cstd_fgets(buffer, capacity, file)` | Reads up to `capacity - 1` bytes into a writable `char` buffer, includes the newline if read, and appends a NUL. Returns the buffer on success or `0` on EOF before any data, a read error, an invalid handle, or a nonpositive capacity. | `cstd_fgets(line, sizeof(line), file);` |
+| `cstd_fread(buffer, size, count, file)` | Reads up to `size * count` bytes into a writable character buffer. Returns the number of complete elements read. | `unsigned long n = cstd_fread(buffer, 1, sizeof(buffer), stdin);` |
+| `cstd_fwrite(buffer, size, count, file)` | Writes up to `size * count` bytes from a character buffer. Returns the number of complete elements written. | `cstd_fwrite(buffer, 1, n, stdout);` |
 | `cstd_fflush(file)` | Flushes pending output for the file. Returns `0` on success or `-1` on error. | `cstd_fflush(file);` |
 | `cstd_fseek(file, offset, origin)` | Repositions the file using origin `0` for start, `1` for current position, or `2` for end. Returns `0` on success, which also clears the EOF flag, or `-1` on failure. For text streams, use zero offsets or a position returned by `cstd_ftell` with origin `0`. | `cstd_fseek(file, 0, 0);` |
 | `cstd_ftell(file)` | Returns the current position as a `long` or `-1` on error. For binary streams this is a byte offset. For text streams use it as a position to seek back to. | `long saved = cstd_ftell(file);` |
@@ -276,6 +283,13 @@ Choose `"r"` to read an existing file, `"w"` to create or truncate a file, and `
 | `cstd_ferror(file)` | Returns `1` if the stream's error flag is set, `0` if it is clear, or `-1` for an invalid handle. | `if (cstd_ferror(file) == 1) cstd_puts("Read failed");` |
 | `cstd_remove(path)` | Removes the named file and returns `0` on success or `-1` on failure. | `cstd_remove("report.tmp");` |
 | `cstd_rename(old_path, new_path)` | Renames a file and returns `0` on success or `-1` on failure. Behavior when the destination exists depends on the host. | `cstd_rename("draft.txt", "final.txt");` |
+
+Block I/O supports `char`, `signed char`, and `unsigned char` buffers, including
+heap memory used as a byte buffer. Embedded NUL bytes are transferred, and
+`cstd_fread` adds no terminator. The buffer must cover the full requested range.
+Either function returns zero for a zero size, a zero count, or an invalid
+handle. A short read may fill part of the last element. Use `cstd_feof` and
+`cstd_ferror` to check why a read stopped.
 
 ## Time
 

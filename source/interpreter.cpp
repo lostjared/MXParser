@@ -24,6 +24,7 @@ namespace mx {
     namespace {
         using K = TypeKind;
         using S = ScalarKind;
+        bool builtin_print(const std::string &name) { return name == "lsprintf" || name == "printf"; }
         TypePtr bare(TypePtr type) {
             while (type->kind == K::Qualified || (type->kind == K::Named && type->element))
                 type = type->element;
@@ -1314,22 +1315,26 @@ namespace mx {
                     count <= buffer.pointer.allocation->size - buffer.pointer.offset,
                     "cstd character buffer is too small");
         }
+        void validate_byte_buffer(Reference buffer, size_t count, bool writable) {
+            check_buffer(buffer, count);
+            for (size_t i = 0; i < count; ++i, ++buffer.pointer.offset) {
+                tick();
+                const auto &allocation = *buffer.pointer.allocation;
+                const Cell *cell;
+                if (allocation.kind == AllocationKind::Declared) {
+                    const auto found = allocation.cells.find(buffer.pointer.offset);
+                    require(found != allocation.cells.end(), "cstd character buffer contains an incompatible object");
+                    cell = &found->second;
+                } else {
+                    cell = heap_cell(buffer);
+                }
+                require(!cell || character(cell->value.type), "cstd character buffer contains an incompatible object");
+                require(!writable || !cell || !cell->readonly, "cstd character buffer contains a read-only object");
+            }
+        }
         void write_chars(Reference buffer, std::string_view text, bool terminate) {
             const auto count = text.size() + size_t(terminate);
-            if (count == 0)
-                return;
-            check_buffer(buffer, count);
-            const auto &allocation = *buffer.pointer.allocation;
-            auto item = buffer;
-            for (size_t i = 0; i < count; ++i, ++item.pointer.offset) {
-                tick();
-                if (allocation.kind == AllocationKind::Declared) {
-                    const auto cell = allocation.cells.find(item.pointer.offset);
-                    require(cell != allocation.cells.end() && compatible_cell(cell->second, item.type) &&
-                            !cell->second.readonly, "cstd character buffer contains a read-only or incompatible object");
-                } else if (const auto *cell = heap_cell(item))
-                    require(!cell->readonly, "cstd character buffer contains a read-only object");
-            }
+            validate_byte_buffer(buffer, count, true);
             for (size_t i = 0; i < count; ++i, ++buffer.pointer.offset)
                 store(buffer, integer(i < text.size() ? static_cast<unsigned char>(text[i]) : 0, buffer.type));
         }
@@ -1481,11 +1486,47 @@ namespace mx {
             }
             return assigned;
         }
+        Value transfer_file_block(std::span<const Value> args, const ImportedFunction &imported) {
+            const auto &signature = imported.signature;
+            const auto &parameters = signature->parameters;
+            const auto size = bits(convert(args[1], parameters[1]));
+            const auto count = bits(convert(args[2], parameters[2]));
+            if (size == 0 || count == 0)
+                return integer(0, signature->element);
+            require(count <= SIZE_MAX / size, "cstd block transfer size is too large");
+            const auto bytes = static_cast<size_t>(size * count);
+            const auto handle = bits(convert(args[3], parameters[3]));
+            const bool reading = imported.operation == CstdOperation::ReadBlock;
+            auto buffer = Reference{std::get<Pointer>(convert(args[0], parameters[0]).data), Type::scalar_type(S::UnsignedChar)};
+            size_t transferred = 0;
+            imported.file_access(handle, [&](CstdStream stream) {
+                validate_byte_buffer(buffer, bytes, reading);
+                if (reading) {
+                    for (; transferred < bytes; ++transferred, ++buffer.pointer.offset) {
+                        const int byte = stream.get(stream.context);
+                        if (byte == EOF)
+                            break;
+                        store(buffer, integer(byte, buffer.type));
+                    }
+                } else {
+                    std::string data(bytes, '\0');
+                    for (auto &byte : data) {
+                        byte = static_cast<char>(bits(load(buffer)));
+                        ++buffer.pointer.offset;
+                    }
+                    transferred = stream.write(stream.context, data.data(), data.size());
+                }
+                return 0;
+            });
+            return integer(transferred / size, signature->element);
+        }
         Value invoke_stdio(std::span<const Value> args, const ImportedFunction &imported) {
             using O = CstdOperation;
             const auto operation = imported.operation;
             const auto &parameters = imported.signature->parameters;
             const auto status = [&](int result) { return integer(result); };
+            if (operation == O::ReadBlock || operation == O::WriteBlock)
+                return transfer_file_block(args, imported);
             if (operation == O::Print) {
                 const auto output = format_output(args);
                 return status(std::fwrite(output.data(), 1, output.size(), stdout) == output.size() ? int(output.size()) : -1);
@@ -1557,7 +1598,7 @@ namespace mx {
             }));
         }
         Value invoke(const std::string &name, const std::vector<Value> &arguments, TypePtr signature = {}) {
-            if (name == "lsprintf")
+            if (builtin_print(name))
                 return print(arguments);
             if (auto imported = imported_functions.find(name); imported != imported_functions.end() && imported->second.operation != CstdOperation::None) {
                 const auto &function = imported->second;
@@ -1845,7 +1886,7 @@ namespace mx {
         runtime.require(!runtime.in_callback, "cannot reenter interpreter from native callback");
         auto imports = load_native_module(module_path, declarations_path);
         for (const auto &function : imports.functions) {
-            runtime.require(function.name != "lsprintf", "invalid or reserved native function name");
+            runtime.require(!builtin_print(function.name), "invalid or reserved native function name");
             runtime.require(!runtime.callbacks.contains(function.name) && !runtime.imported_functions.contains(function.name), "native function already registered: " + function.name);
             runtime.require(!runtime.functions.contains(function.name), "native callback conflicts with C definition: " + function.name);
         }
@@ -1862,7 +1903,7 @@ namespace mx {
     void Interpreter::register_function(const std::string &name, NativeCallback callback) {
         auto &runtime = *implementation;
         runtime.require(!runtime.in_callback, "cannot reenter interpreter from native callback");
-        runtime.require(!name.empty() && name != "lsprintf", "invalid or reserved native function name");
+        runtime.require(!name.empty() && !builtin_print(name), "invalid or reserved native function name");
         auto identifier_start = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; };
         runtime.require(identifier_start(name.front()) && std::all_of(name.begin(), name.end(), [&](char c) { return identifier_start(c) || (c >= '0' && c <= '9'); }), "invalid native function name");
         runtime.require(bool(callback), "native callback must not be empty");

@@ -557,8 +557,9 @@ $> cstd_strstr_index("hello", "lo")
 ```
 
 The same options work with `--run-program program.c` and `--print-result program.c`.
-Use `cstd_printf` and `cstd_scanf` for formatted console I/O, or `lsprintf`
-for formatted output without a module.
+Load `cstd` to use the `stdin`, `stdout`, and `stderr` stream handles.
+`cstd_fprintf(stderr, "error: %s\n", message)` writes formatted output to
+standard error. Use `printf` or `lsprintf` for built-in formatted output.
 
 - String lengths and search positions count bytes. Search functions ending in
   `_index` return a zero-based index or `-1` when the search misses.
@@ -573,10 +574,12 @@ for formatted output without a module.
   Paths are passed to the host C runtime. Close a handle with `cstd_fclose`.
 - `cstd_fgetc` returns a byte as an `int`, or `-1` on EOF or error.
   Use `cstd_feof` and `cstd_ferror` to distinguish those conditions.
-  File operations return `-1` for a closed or invalid handle.
   `cstd_fseek` uses origins `0` for start, `1` for current position, and `2`
   for end. A successful seek returns `0`. Seek between reading and writing
   on a stream opened with `+`.
+- `cstd_fread(buffer, size, count, stream)` and
+  `cstd_fwrite(buffer, size, count, stream)` transfer bytes through character
+  buffers and return the number of complete elements transferred.
 - `cstd_time()` returns epoch seconds. `cstd_clock_seconds()` returns the
   host C runtime's clock reading in seconds. Both return `-1` if unavailable.
 
@@ -724,8 +727,9 @@ They never expose host addresses.
 Callbacks return signed/unsigned 64-bit integers, `double`, or `monostate` for
 void; values convert to the declared C return type. Struct and pointer return
 types are currently unsupported. Functions need explicit prototypes, including
-`(void)` for no parameters. Duplicate registrations, `lsprintf`, and registration
-over a C definition are rejected. Exceptions become `ExecutionException` at the
+`(void)` for no parameters. Registrations using reserved names (`lsprintf` or
+`printf`), duplicate names, or names defined in C are rejected.
+Exceptions become `ExecutionException` at the
 C call site. Callbacks must not reenter the same interpreter; captured host
 objects must stay alive while registered. Register only callbacks you intend
 interpreted programs to invoke; host code runs outside interpreter instruction
@@ -736,10 +740,9 @@ build and run the `native-example` target with CMake.
 
 ## Built-in formatted output
 
-`lsprintf` writes printf-style formatted output to the application's stdout and
-returns the number of bytes written, or a negative value on an output failure.
-It is available automatically in the validated interpreter: no header or
-prototype is needed.
+`printf` and its alias `lsprintf` write formatted output to standard output.
+Both return the number of bytes written, or a negative value on an output
+failure. The validated interpreter provides them without a header or prototype.
 
 ```c
 int main(void) {
@@ -764,10 +767,9 @@ arguments, incompatible argument types, invalid strings/pointers, and unsupporte
 formats report execution errors. Wide `%lc`/`%ls`, POSIX positional arguments,
 and nonstandard format extensions are outside this subset. The
 `ExecutionLimits::output_bytes` budget defaults to one MiB per call and bounds
-format/string scanning, field sizes, and generated output. `lsprintf` is a reserved
-built-in function name and cannot be declared or defined by source programs;
-ordinary local objects may shadow it under normal name lookup. This extension is
-available through `Interpreter`/`--run-program`; legacy `Evaluate` is unchanged.
+format/string scanning, field sizes, and generated output. Both names are reserved
+for built-in functions. Ordinary local objects may shadow them under normal name
+lookup. Formatted output is available through `Interpreter` and `--run-program`.
 
 ## Roadmap: basic C language subset
 

@@ -92,6 +92,8 @@ __import__ int cstd_fputs(const char *text, unsigned long long handle);
 __import__ char *cstd_fgets(char *buffer, int capacity, unsigned long long handle);
 __import__ int cstd_fprintf(unsigned long long handle, const char *format, ...);
 __import__ int cstd_fscanf(unsigned long long handle, const char *format, ...);
+__import__ unsigned long cstd_fread(void *buffer, unsigned long size, unsigned long count, unsigned long long handle);
+__import__ unsigned long cstd_fwrite(const void *buffer, unsigned long size, unsigned long count, unsigned long long handle);
 __import__ int cstd_fflush(unsigned long long handle);
 __import__ int cstd_fseek(unsigned long long handle, long offset, int origin);
 __import__ long cstd_ftell(unsigned long long handle);

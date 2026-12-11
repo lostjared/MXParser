@@ -156,6 +156,9 @@ int main(int argc, char **argv) {
         rejects([&] { formatted.submit("cstd_sscanf(\"10\", \"%d\", buffer);"); }, "destination type");
         rejects([&] { formatted.submit("cstd_sscanf(\"10\", \"%d\");"); }, "too few destination");
         rejects([&] { formatted.submit("cstd_sprintf((char *)\"ok\", \"x\");"); }, "read-only");
+        rejects([&] { formatted.submit("cstd_fread(buffer, 2, 2, stdin);"); }, "buffer is too small");
+        rejects([&] { formatted.submit("cstd_fread((void *)\"ok\", 1, 1, stdin);"); }, "read-only");
+        rejects([&] { formatted.submit("cstd_fwrite(buffer, 2, 2, stdout);"); }, "buffer is too small");
         value(formatted, "cstd_strcmp(buffer, \"ok\")", "0");
         value(formatted, "cstd_sscanf(\"2147483648\", \"%d\", &output)", "0");
         value(formatted, "output", "12");

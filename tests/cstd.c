@@ -172,5 +172,20 @@ int main(void) {
         cstd_remove("formatted.dat") != 0)
         return 29;
     cstd_free(line);
+
+    unsigned long long binary = cstd_fopen("block.dat", "w+b");
+    const unsigned char source[3] = {255, 0, 'Z'};
+    unsigned char destination[4] = {1, 1, 1, 1};
+    if (!binary || cstd_fwrite(source, 1, sizeof(source), binary) != 3 ||
+        cstd_fseek(binary, 0, 0) != 0 ||
+        cstd_fread(destination, 2, 2, binary) != 1 || cstd_feof(binary) != 1 ||
+        destination[0] != 255 || destination[1] != 0 || destination[2] != 'Z' || destination[3] != 1 ||
+        cstd_fread(0, 0, 1, binary) != 0 || cstd_fclose(binary) != 0 ||
+        cstd_fread(destination, 1, 1, binary) != 0 || cstd_fwrite(source, 1, 1, binary) != 0 ||
+        cstd_remove("block.dat") != 0)
+        return 30;
+    if (cstd_fclose(stdin) != -1 || cstd_fclose(stdout) != -1 || cstd_fclose(stderr) != -1 ||
+        cstd_fprintf(stdout, "%s\n", "stdout") != 7 || cstd_fprintf(stderr, "%s\n", "stderr") != 7)
+        return 31;
     return 42;
 }
