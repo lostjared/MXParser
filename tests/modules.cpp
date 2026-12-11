@@ -73,10 +73,11 @@ int main(int argc, char **argv) {
             return path.string();
         };
         auto imports = write("functions.ls-h", R"(
+            typedef signed char ModuleChar;
             // Every prototype explicitly opts into native imports.
             __import__ int module_add(int left, int right);
             __import__ double module_scale(int n, double factor, float offset);
-            __import__ signed char module_char(signed char n);
+            __import__ ModuleChar module_char(ModuleChar n);
             __import__ unsigned char module_byte(unsigned char n);
             __import__ short module_short(short n);
             __import__ unsigned short module_ushort(unsigned short n);
@@ -99,6 +100,7 @@ int main(int argc, char **argv) {
         value(interpreter, "module_add(2,3)", "5");
         value(interpreter, "module_scale(3,2.0,0.5f)", "6.5");
         value(interpreter, "module_char(-12)", "-12");
+        value(interpreter, "sizeof(ModuleChar)", "1");
         value(interpreter, "module_byte(255)", "255");
         value(interpreter, "module_short(-32768)", "-32768");
         value(interpreter, "module_ushort(65535)", "65535");
@@ -135,6 +137,7 @@ int main(int argc, char **argv) {
         attempt("int module_spare(void);", "expected __import__");
         attempt("__import__ int module_spare(void)", "ending in ;");
         attempt("__import__ int object;", "function prototype");
+        attempt("__import__ typedef int Alias;", "function prototype");
         attempt("__import__ int module_spare(void) {return 1;}", "function prototype");
         attempt("__import__ int module_spare(void), other(void);", "one function prototype");
         attempt("__import__ int module_spare(void); __import__ int module_spare(void);", "duplicate module import");

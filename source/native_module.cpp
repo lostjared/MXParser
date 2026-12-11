@@ -358,7 +358,8 @@ namespace mx {
             throw std::runtime_error("cannot open import declarations: " + declarations_path);
         Scanner scanner(file);
         std::string source;
-        std::vector<bool> ellipses;
+        enum class DeclarationKind { Typedef, Function, VariadicFunction };
+        std::vector<DeclarationKind> declarations;
         bool declaration = false;
         bool close_variadic = false;
         for (const auto &token : scanner.lex()) {
@@ -369,21 +370,25 @@ namespace mx {
                 throw ParserException("invalid import token", SourceLocation::from_token(token));
             auto word = token.get_token();
             if (!declaration) {
-                if (word != "__import__")
-                    throw ParserException("expected __import__ before each function prototype", SourceLocation::from_token(token));
+                if (word == "typedef") {
+                    source += "typedef ";
+                    declarations.push_back(DeclarationKind::Typedef);
+                } else if (word == "__import__")
+                    declarations.push_back(DeclarationKind::Function);
+                else
+                    throw ParserException("expected __import__ before a function prototype or a typedef declaration", SourceLocation::from_token(token));
                 declaration = true;
-                ellipses.push_back(false);
             } else {
                 if (word == "__import__" || word == "{" || word == "}")
-                    throw ParserException("expected an imported function prototype ending in ;", SourceLocation::from_token(token));
+                    throw ParserException("expected an imported function prototype or typedef ending in ;", SourceLocation::from_token(token));
                 if (close_variadic && word != ")")
                     throw ParserException("expected ) after ... in an import declaration", SourceLocation::from_token(token));
                 close_variadic = false;
                 if (word == "...") {
-                    if (ellipses.back() || !source.ends_with(", "))
+                    if (declarations.back() != DeclarationKind::Function || !source.ends_with(", "))
                         throw ParserException("expected , ... after fixed import parameters", SourceLocation::from_token(token));
                     source.resize(source.size() - 2);
-                    ellipses.back() = true;
+                    declarations.back() = DeclarationKind::VariadicFunction;
                     close_variadic = true;
                     continue;
                 }
@@ -394,15 +399,22 @@ namespace mx {
                 }
             }
         }
-        if (declaration || ellipses.empty())
+        if (declaration || declarations.empty())
             throw std::runtime_error("import file must contain __import__ function prototypes ending in ;");
         std::istringstream stream(source);
         Parser parser(stream);
         auto program = parser.parse_program();
-        if (program->declarations.size() != ellipses.size())
-            throw std::runtime_error("use one function prototype per __import__ declaration");
+        if (program->declarations.size() != declarations.size())
+            throw std::runtime_error("use one function prototype per __import__ declaration and one declaration per typedef statement");
         std::set<std::string> names;
-        for (const auto &node : program->declarations) {
+        for (size_t i = 0; i < declarations.size(); ++i) {
+            const auto &node = program->declarations[i];
+            if (declarations[i] == DeclarationKind::Typedef) {
+                auto alias = dynamic_cast<DeclarationNode *>(node.get());
+                if (!alias || !alias->is_typedef)
+                    throw std::runtime_error("expected a typedef declaration");
+                continue;
+            }
             auto function = dynamic_cast<FunctionNode *>(node.get());
             if (!function || function->body || !function->storage.empty())
                 throw std::runtime_error("__import__ requires a function prototype without storage specifiers");
@@ -411,6 +423,8 @@ namespace mx {
             if (!function->type->has_prototype)
                 function->type = Type::function(function->type->element, {});
         }
+        if (names.empty())
+            throw std::runtime_error("import file must contain __import__ function prototypes ending in ;");
         SemanticAnalyzer analyzer;
         analyzer.validate(*program);
         auto module = std::make_shared<Module>(module_path);
@@ -424,11 +438,14 @@ namespace mx {
             for (const auto &[stream, handle] : handles)
                 imports.declarations += std::string("const unsigned long long ") + stream + " = " + std::to_string(handle) + "ULL;\n";
         }
-        for (size_t i = 0; i < program->declarations.size(); ++i) {
+        for (size_t i = 0; i < declarations.size(); ++i) {
+            if (declarations[i] == DeclarationKind::Typedef)
+                continue;
             auto &function = dynamic_cast<FunctionNode &>(*program->declarations[i]);
             auto name = function.name.get_token();
             auto signature = analyzer.symbols().lookup(name)->type;
-            const auto operation = cstd_operation(name, signature, ellipses[i]);
+            const bool variadic = declarations[i] == DeclarationKind::VariadicFunction;
+            const auto operation = cstd_operation(name, signature, variadic);
             if (operation != CstdOperation::None) {
                 const bool block = operation == CstdOperation::ReadBlock || operation == CstdOperation::WriteBlock;
                 const bool file = operation == CstdOperation::PrintFile || operation == CstdOperation::ScanFile ||
@@ -442,7 +459,7 @@ namespace mx {
                                              path ? bind_path_access(module) : CstdPathAccess{}});
                 continue;
             }
-            if (ellipses[i])
+            if (variadic)
                 throw std::runtime_error("unsupported variadic module import: " + name);
             auto bound = std::make_shared<Function>(module, signature, name);
             imports.functions.push_back({name, signature, [bound](const auto &arguments) { return bound->call(arguments); }, CstdOperation::None, {}, {}});

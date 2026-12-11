@@ -20,6 +20,21 @@ The library is `libcstd.so` on Linux, `libcstd.dylib` on macOS, and `cstd.dll` o
 
 For a saved program, replace `--repl` with `--run-program example.c`. Use `--print-result example.c` to also display the value returned by `main`. You can pass an explicit library path with `--module` or override the declarations with `--imports`. Formatted output uses ls-C's built-in [`lsprintf`](LANGUAGE.md#built-in-formatted-output).
 
+## Fixed-width integers
+
+Loading `cstd` makes these signed and unsigned integer aliases available.
+
+| Width | Signed | Unsigned |
+| --- | --- | --- |
+| 8 bits | `int8_t` (`signed char`) | `uint8_t` (`unsigned char`) |
+| 16 bits | `int16_t` (`short`) | `uint16_t` (`unsigned short`) |
+| 32 bits | `int32_t` (`int`) | `uint32_t` (`unsigned int`) |
+| 64 bits | `int64_t` (`long long`) | `uint64_t` (`unsigned long long`) |
+
+```sh
+ls-c -m cstd -e '{ uint64_t bytes = cstd_strlen("hello"); printf("%llu\n", bytes); }'
+```
+
 ## Memory allocation
 
 `--module cstd` makes these functions available to ls-C.

@@ -497,10 +497,11 @@ For a header named after its library, such as `example.ls-h` beside
 module names or paths in one comma-separated list, such as `--module cstd,graphics`.
 Optional `--imports` entries correspond to modules in list order. An empty
 entry uses automatic header lookup.
-The header contains comments and import prototypes only, with no definitions,
-typedefs, storage specifiers, or ordinary declarations. The library path comes
-from the command/API, not from the header. Empty `()` import lists are normalized
-to `(void)`, unlike ordinary validated source declarations.
+The header accepts comments, `typedef` declarations, and `__import__` function
+prototypes. It must contain at least one import prototype. Typedef names are
+available in subsequent prototypes and in code that loads the module. The
+command or API supplies the library path. Empty `()` import lists are normalized
+to `(void)`.
 
 Imported functions support numeric scalar parameters/results, void results,
 and non-null `const char *` input strings. Values are range-checked against the

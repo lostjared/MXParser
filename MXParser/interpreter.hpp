@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <iosfwd>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -77,14 +78,17 @@ namespace mx {
         size_t object_bytes = 1024 * 1024;
         size_t output_bytes = 1024 * 1024;
     };
-    /** Validated LP64 interpreter. Keep the loaded AST alive. Public calls exchange scalar values. */
+    /** Validated LP64 interpreter. Public calls exchange scalar values. */
     class Interpreter {
       public:
         explicit Interpreter(ExecutionLimits limits = {});
         ~Interpreter();
         Interpreter(const Interpreter &) = delete;
         Interpreter &operator=(const Interpreter &) = delete;
+        /** Load a caller-owned AST. Keep it alive while the interpreter uses it. */
         void load(const ProgramNode &program);
+        /** Parse and load source using any declarations supplied by imported modules. */
+        void load(std::istream &source);
         /** Add interactive declarations, execute statements, or evaluate an expression, preserving prior objects and functions. */
         std::optional<std::string> submit(const std::string &source);
         ExecutionValue call(const std::string &name = "main", const std::vector<ExecutionValue> &arguments = {});
@@ -92,7 +96,7 @@ namespace mx {
         ExecutionValue call_main(const std::vector<std::string> &arguments = {});
         /** Poll for cancellation during execution. Returning true interrupts execution with normal scope cleanup. Survives load(). */
         void set_interrupt_handler(std::function<bool()> handler);
-        /** Load __import__ prototypes from a text file and bind exported C symbols from a shared library. Imports survive load(). */
+        /** Load typedefs and __import__ prototypes from a text file and bind exported C symbols from a shared library. Imports survive load(). */
         void import_module(const std::string &module_path, const std::string &declarations_path);
         /** Map an external C function prototype to a C++ callback. Registrations survive load().
          * Parameters use C value semantics; pointer views can modify interpreter objects.
@@ -138,6 +142,7 @@ namespace mx {
             }
         }
         struct Implementation;
+        std::unique_ptr<Implementation> replacement_for_load() const;
         std::unique_ptr<Implementation> implementation;
         ExecutionLimits limits;
     };

@@ -206,5 +206,14 @@ int main(void) {
         return 34;
     cstd_free(empty);
     cstd_free((void *)whole_text);
+    if (sizeof(int8_t) != 1 || sizeof(uint8_t) != 1 ||
+        sizeof(int16_t) != 2 || sizeof(uint16_t) != 2 ||
+        sizeof(int32_t) != 4 || sizeof(uint32_t) != 4 ||
+        sizeof(int64_t) != 8 || sizeof(uint64_t) != 8 ||
+        (int8_t)-1 >= 0 || (uint8_t)-1 != 255 ||
+        (int16_t)-1 >= 0 || (uint16_t)-1 != 65535 ||
+        (int32_t)-1 >= 0 || (uint32_t)-1 != 4294967295U ||
+        (int64_t)-1 >= 0 || (uint64_t)-1 != 18446744073709551615ULL)
+        return 35;
     return 42;
 }

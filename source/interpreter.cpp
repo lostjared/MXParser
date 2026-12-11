@@ -1762,6 +1762,19 @@ namespace mx {
                 if (auto d = dynamic_cast<const DeclarationNode *>(node.get()))
                     declaration(*d);
         }
+        void load_source(std::istream &source) {
+            if (imported_source.empty()) {
+                Parser parser(source);
+                submissions.push_back(parser.parse_program());
+            } else {
+                std::ostringstream combined;
+                combined << imported_source << '\n' << source.rdbuf();
+                std::istringstream input(std::move(combined).str());
+                Parser parser(input);
+                submissions.push_back(parser.parse_program());
+            }
+            load(*submissions.back());
+        }
         void load(const ProgramNode &program) {
             remaining = limits.instructions;
             configure_variadic_imports(analyzer);
@@ -1902,23 +1915,28 @@ namespace mx {
     ExecutionException::ExecutionException(const std::string &message, SourceLocation location) : std::runtime_error(SemanticException(message, location).what()), location(std::move(location)) {}
     Interpreter::Interpreter(ExecutionLimits limits) : implementation(std::make_unique<Implementation>(limits)), limits(limits) {}
     Interpreter::~Interpreter() = default;
-    void Interpreter::load(const ProgramNode &program) {
+    std::unique_ptr<Interpreter::Implementation> Interpreter::replacement_for_load() const {
         implementation->require(!implementation->in_callback, "cannot reenter interpreter from native callback");
         auto next = std::make_unique<Implementation>(limits);
         next->callbacks = implementation->callbacks;
         next->imported_functions = implementation->imported_functions;
         next->imported_source = implementation->imported_source;
         next->interrupt_handler = implementation->interrupt_handler;
-        if (next->imported_source.empty())
+        return next;
+    }
+    void Interpreter::load(const ProgramNode &program) {
+        auto next = replacement_for_load();
+        if (next->imported_source.empty()) {
             next->load(program);
-        else {
-            std::istringstream source(next->imported_source + "\n" + program.to_string());
-            Parser parser(source);
-            auto owned = parser.parse_program();
-            auto accepted = owned.get();
-            next->submissions.push_back(std::move(owned));
-            next->load(*accepted);
+        } else {
+            std::istringstream source(program.to_string());
+            next->load_source(source);
         }
+        implementation = std::move(next);
+    }
+    void Interpreter::load(std::istream &source) {
+        auto next = replacement_for_load();
+        next->load_source(source);
         implementation = std::move(next);
     }
     std::optional<std::string> Interpreter::submit(const std::string &source) {

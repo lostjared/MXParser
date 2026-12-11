@@ -333,13 +333,11 @@ int main(int argc, char **argv) {
             std::cerr << "Error could not open file: " << input_filename << '\n';
             return EXIT_FAILURE;
         }
-        mx::Parser parser(file);
         if (run_program) {
-            auto program = parser.parse_program();
             mx::Interpreter interpreter(limits);
             for (const auto &module : modules)
                 interpreter.import_module(module.library, module.imports);
-            interpreter.load(*program);
+            interpreter.load(file);
             program_arguments.insert(program_arguments.begin(), input_filename);
             auto result = interpreter.call_main(program_arguments);
             if (print_result) {
@@ -351,7 +349,11 @@ int main(int argc, char **argv) {
                     },
                     result);
             }
-        } else if (check_program) {
+            return EXIT_SUCCESS;
+        }
+
+        mx::Parser parser(file);
+        if (check_program) {
             auto program = parser.parse_program();
             mx::SemanticAnalyzer analyzer;
             analyzer.validate(*program);
