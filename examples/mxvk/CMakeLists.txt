@@ -37,6 +37,24 @@ add_custom_target(ls-mxvk-assets
     DEPENDS ls-mxvk
     VERBATIM)
 add_dependencies(ls-mxvk-assets mxvk_shaders)
+
+set(mxvk_image_shaders)
+foreach(stage IN ITEMS vert frag)
+    set(shader "${CMAKE_CURRENT_SOURCE_DIR}/shaders/image.${stage}")
+    set(spirv "${CMAKE_CURRENT_BINARY_DIR}/image.${stage}.spv")
+    add_custom_command(OUTPUT "${spirv}"
+        COMMAND "${GLSLC_EXECUTABLE}" "${shader}" -o "${spirv}"
+        DEPENDS "${shader}"
+        VERBATIM)
+    list(APPEND mxvk_image_shaders "${spirv}")
+endforeach()
+add_custom_target(ls-mxvk-image-assets
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/data/image.png" ${mxvk_image_shaders} "${mxvk_assets_target_dir}"
+    DEPENDS ${mxvk_image_shaders}
+    VERBATIM)
+add_dependencies(ls-mxvk-image-assets ls-mxvk-assets)
+
 install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/engine/mxvk/shaders/"
     DESTINATION ${CMAKE_INSTALL_BINDIR}/data
     FILES_MATCHING PATTERN "*.spv")

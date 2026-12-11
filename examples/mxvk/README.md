@@ -17,6 +17,22 @@ requires the MXVK development dependencies (SDL3, SDL3_ttf, Vulkan 1.4, `glslc`,
 GLM, libpng, and zlib). Running the demo requires a graphical session and a
 working Vulkan driver.
 
+Run the image example with `cmake --build build/mxvk-demo --target run-mxvk-image`.
+It compiles `shaders/image.vert` and `shaders/image.frag` to SPIR-V and copies
+them alongside `data/image.png` into the build's `data` directory. The example
+fits the PNG inside the window and samples it in the fragment shader.
+
+To run the example directly from the repository root:
+
+```sh
+ls-c -m cstd,mxvk -r examples/mxvk/image-demo.c
+```
+
+The demo looks for `data/image.png` in the working directory and then next to
+`image-demo.c`. It uses the custom shaders when both SPIR-V files are in the
+same `data` directory as the image, and uses MXVK's built-in sprite shaders
+otherwise.
+
 CUDA interop defaults to `-DWITH_CUDA=AUTO` and uses the CUDA toolkit and
 OpenCV when both are found. Use `-DCV=ON` for OpenCV camera and video input.
 Audio and recording default to `-DWITH_MIXER=AUTO` and

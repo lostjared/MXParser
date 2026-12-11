@@ -141,6 +141,12 @@ if(WITH_MXVK_DEMO)
         DEPENDS ls-c
         WORKING_DIRECTORY "$<TARGET_FILE_DIR:ls-mxvk>"
         USES_TERMINAL VERBATIM)
+    add_custom_target(run-mxvk-image
+        COMMAND $<TARGET_FILE:ls-c> --module cstd,mxvk
+            --print-result "${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/image-demo.c"
+        DEPENDS ls-c ls-mxvk-image-assets
+        WORKING_DIRECTORY "$<TARGET_FILE_DIR:ls-mxvk>"
+        USES_TERMINAL VERBATIM)
 endif()
 add_executable(native-example examples/native.cpp)
 target_link_libraries(native-example PRIVATE mxparser MXLex::mxlex)
