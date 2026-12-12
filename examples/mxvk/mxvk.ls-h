@@ -10,6 +10,8 @@ __import__ int mxvk_console_print(const char *text);
 __import__ int mxvk_console_read(void);
 __import__ int mxvk_console_wait_for_source(const char *source, int continuing, int blank);
 __import__ int mxvk_console_eval(const char *source, int background);
+__import__ int mxvk_console_background_load(const char *path, const char *directory);
+__import__ int mxvk_console_background_draw(int sprite, float elapsed, int width, int height);
 __import__ int mxvk_clear_color(int red, int green, int blue, int alpha);
 __import__ int mxvk_present(void);
 __import__ int mxvk_headless(void);

@@ -5,6 +5,7 @@
 #include <mxvk/mxvk_abstract_model.hpp>
 #include <mxvk/mxvk_console.hpp>
 #include <mxvk/mxvk_controller.hpp>
+#include <mxvk/mxvk_png.hpp>
 #ifdef MXVK_WITH_CV
 #include <mxvk/mxvk_cv.hpp>
 #endif
@@ -138,6 +139,13 @@ namespace {
         size_t active;
         int sprite = 0;
         std::string vertex = "sprite.vert.spv";
+        struct ImagePlayback {
+            Uint64 start = SDL_GetTicks();
+            float last_elapsed = 0.0f;
+            unsigned int frame = 0;
+            std::deque<int> steps;
+        };
+        std::optional<ImagePlayback> image_playback;
 
       private:
         struct TemporaryDirectory {
@@ -343,6 +351,12 @@ namespace {
         void event(SDL_Event &input) override {
             const auto window_id = SDL_GetWindowID(getSDLWindow());
             const bool console_was_visible = console && console->isVisible();
+            if (input.type == SDL_EVENT_KEY_DOWN && input.key.windowID == window_id &&
+                video_shaders && video_shaders->image_playback &&
+                (input.key.mod & SDL_KMOD_SHIFT) && (input.key.key == SDLK_UP || input.key.key == SDLK_DOWN)) {
+                video_shaders->image_playback->steps.push_back(input.key.key == SDLK_UP ? 1 : -1);
+                return;
+            }
             if (console_was_visible && input.type == SDL_EVENT_KEY_DOWN &&
                 input.key.windowID == window_id && (input.key.mod & SDL_KMOD_CTRL)) {
                 if (input.key.key == SDLK_C && console_evaluation) {
@@ -933,7 +947,8 @@ LS_MXVK_EXPORT int mxvk_video_shader_step(int sprite, int direction) {
             }
             shaders->active = index;
             if (window.getSDLWindow()) {
-                const auto title = "MXVK Video - " + name + " (" + std::to_string(index + 1) + "/" + std::to_string(count) + ")";
+                const auto *prefix = shaders->image_playback ? "MXVK Console Demo - " : "MXVK Video - ";
+                const auto title = prefix + name + " (" + std::to_string(index + 1) + "/" + std::to_string(count) + ")";
                 SDL_SetWindowTitle(window.getSDLWindow(), title.c_str());
             }
             return 1;
@@ -973,6 +988,70 @@ LS_MXVK_EXPORT int mxvk_sprite_draw(int sprite, int x, int y, int width, int hei
             return 0;
         image.drawSpriteRect(x, y, width, height);
         return 1;
+    });
+}
+
+LS_MXVK_EXPORT int mxvk_sprite_params(int sprite, float p1, float p2, float p3, float p4) {
+    return with_sprite(sprite, [&](auto &image) {
+        image.setShaderParams(p1, p2, p3, p4);
+        return 1;
+    });
+}
+
+LS_MXVK_EXPORT int mxvk_console_background_load(const char *path, const char *directory) {
+    return with_window([&](ModuleWindow &window) {
+        if (window.video_shaders)
+            return 0;
+        auto shaders = std::make_unique<VideoShaders>(fs::absolute(required_string(directory)));
+        const auto *image_path = required_string(path);
+        const std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface(mxvk::LoadPNG(image_path), SDL_DestroySurface);
+        if (!surface)
+            throw std::runtime_error(std::string("Failed to load console background: ") + image_path);
+        shaders->sprite = add_sprite(window.sprites2d, [&] {
+            auto *sprite = window.createSprite(surface->w, surface->h, shaders->vertex, "", 512, 32);
+            try {
+                sprite->updateTexture(surface->pixels, surface->w, surface->h, surface->pitch);
+                sprite->enableHistoryTexture(surface->w, surface->h, VideoShaders::history_layers);
+                for (uint32_t layer = 0; layer < VideoShaders::history_layers; ++layer)
+                    sprite->updateHistoryTexture(surface->pixels, surface->w, surface->h, surface->pitch);
+            } catch (...) {
+                window.remove_sprite(sprite);
+                throw;
+            }
+            return sprite;
+        });
+        const int sprite = shaders->sprite;
+        shaders->image_playback.emplace();
+        window.video_shaders = std::move(shaders);
+        if (!mxvk_video_shader_step(sprite, 1)) {
+            mxvk_sprite_destroy(sprite);
+            return 0;
+        }
+        return sprite;
+    });
+}
+
+LS_MXVK_EXPORT int mxvk_console_background_draw(int sprite, float elapsed, int width, int height) {
+    return with_window([&](ModuleWindow &window) {
+        auto *shaders = window.video_shaders.get();
+        if (shaders && shaders->sprite == sprite && shaders->image_playback) {
+            auto &playback = *shaders->image_playback;
+            while (!playback.steps.empty()) {
+                const int direction = playback.steps.front();
+                playback.steps.pop_front();
+                if (!mxvk_video_shader_step(sprite, direction))
+                    return 0;
+            }
+            const float time = static_cast<float>(SDL_GetTicks() - playback.start) / 1000.0f;
+            const float delta = playback.frame ? time - playback.last_elapsed : 1.0f / 60.0f;
+            const float fps = delta > 0.0f ? 1.0f / delta : 60.0f;
+            if (!mxvk_video_shader_frame(sprite, time, delta, fps, playback.frame++))
+                return 0;
+            playback.last_elapsed = time;
+        } else if (!mxvk_sprite_params(sprite, elapsed, 0.0f, 0.0f, 0.0f)) {
+            return 0;
+        }
+        return mxvk_sprite_draw(sprite, 0, 0, width, height);
     });
 }
 
@@ -1020,13 +1099,6 @@ LS_MXVK_EXPORT int mxvk_sprite_filter(int sprite, int linear) {
     return with_sprite(sprite, [&](auto &image) {
         vkDeviceWaitIdle(active_window->getDevice());
         image.setTextureFilter(linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
-        return 1;
-    });
-}
-
-LS_MXVK_EXPORT int mxvk_sprite_params(int sprite, float p1, float p2, float p3, float p4) {
-    return with_sprite(sprite, [&](auto &image) {
-        image.setShaderParams(p1, p2, p3, p4);
         return 1;
     });
 }
@@ -1431,8 +1503,7 @@ namespace {
         const auto extent = window.getRenderExtent();
         if (extent.width && extent.height && evaluation.background > 0) {
             const float elapsed = static_cast<float>(now - window.console_start) / 1000.0f;
-            mxvk_sprite_params(evaluation.background, elapsed, 0.0f, 0.0f, 0.0f);
-            mxvk_sprite_draw(evaluation.background, 0, 0, static_cast<int>(extent.width), static_cast<int>(extent.height));
+            mxvk_console_background_draw(evaluation.background, elapsed, static_cast<int>(extent.width), static_cast<int>(extent.height));
         }
         return mxvk_present() > 0 && !evaluation.cancelled;
     }

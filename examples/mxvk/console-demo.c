@@ -111,14 +111,16 @@ int console_demo_asset(char *path, unsigned long capacity, const char *root, con
 
 int console_demo_assets(const char *root, char *image, char *vertex, char *fragment,
                         char *font, unsigned long capacity) {
-    return console_demo_asset(image, capacity, root, "background.png") &&
-           console_demo_asset(vertex, capacity, root, "sprite.vert.spv") &&
-           console_demo_asset(fragment, capacity, root, "background_pulse.frag.spv") &&
+    return (!image || console_demo_asset(image, capacity, root, "background.png")) &&
+           (!vertex || (console_demo_asset(vertex, capacity, root, "sprite.vert.spv") &&
+                        console_demo_asset(fragment, capacity, root, "background_pulse.frag.spv"))) &&
            console_demo_asset(font, capacity, root, "font.ttf");
 }
 
 int main(int argc, char **argv) {
     const char *root = 0;
+    const char *image_path = 0;
+    const char *shader_directory = 0;
     int width = 1280;
     int height = 720;
     int fullscreen = 0;
@@ -127,11 +129,16 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; ++i) {
         const char *option = argv[i];
         if (cstd_strcmp(option, "-h") == 0 || cstd_strcmp(option, "--help") == 0) {
-            cstd_puts("console-demo.c [-p PATH] [-r WIDTHxHEIGHT] [-f] [--enable-vsync] [--font-size POINTS]");
+            cstd_puts("console-demo.c [-p PATH] [-r WIDTHxHEIGHT] [-f] [--enable-vsync] [--font-size POINTS] [--image PNG] [--shaders DIRECTORY]");
+            cstd_puts("With --shaders, press Shift+Up for the next shader or Shift+Down for the previous shader.");
             return 0;
         }
         if ((cstd_strcmp(option, "-p") == 0 || cstd_strcmp(option, "--path") == 0) && i + 1 < argc)
             root = argv[++i];
+        else if (cstd_strcmp(option, "--image") == 0 && i + 1 < argc && argv[i + 1][0])
+            image_path = argv[++i];
+        else if (cstd_strcmp(option, "--shaders") == 0 && i + 1 < argc && argv[i + 1][0])
+            shader_directory = argv[++i];
         else if ((cstd_strcmp(option, "-r") == 0 || cstd_strcmp(option, "--resolution") == 0) && i + 1 < argc) {
             char extra;
             if (cstd_sscanf(argv[++i], "%dx%d%c", &width, &height, &extra) != 2 || width <= 0 || height <= 0) {
@@ -154,12 +161,14 @@ int main(int argc, char **argv) {
     }
 
     char image[4096], vertex[4096], fragment[4096], font[4096];
+    char *default_image = image_path ? 0 : image;
+    char *default_vertex = shader_directory ? 0 : vertex;
     if (root) {
-        if (!console_demo_assets(root, image, vertex, fragment, font, sizeof(image))) {
+        if (!console_demo_assets(root, default_image, default_vertex, fragment, font, sizeof(image))) {
             cstd_printf("Could not open all console assets under %s/data.\n", root);
             return 2;
         }
-    } else if (!console_demo_assets("console-demo", image, vertex, fragment, font, sizeof(image))) {
+    } else if (!console_demo_assets("console-demo", default_image, default_vertex, fragment, font, sizeof(image))) {
         const char *source = argc > 0 ? argv[0] : "";
         long long slash = cstd_strrchr_index(source, '/');
         long long backslash = cstd_strrchr_index(source, '\\');
@@ -167,7 +176,7 @@ int main(int argc, char **argv) {
         char source_root[4096];
         int length = cstd_snprintf(source_root, sizeof(source_root), "%.*sconsole-demo", directory_length, source);
         if (!directory_length || length < 0 || (unsigned long)length >= sizeof(source_root) ||
-            !console_demo_assets(source_root, image, vertex, fragment, font, sizeof(image))) {
+            !console_demo_assets(source_root, default_image, default_vertex, fragment, font, sizeof(image))) {
             cstd_puts("Could not open all assets in console-demo/data in the working directory or beside console-demo.c. Pass --path to use another asset root.");
             return 2;
         }
@@ -175,12 +184,22 @@ int main(int argc, char **argv) {
 
     if (!mxvk_open_window("MXVK Console Demo", width, height, fullscreen, vsync))
         return 1;
-    int background = mxvk_sprite_load(image, vertex, fragment);
-    if (!background || !mxvk_font(font, 20) || !mxvk_console_attach(font, font_size, "mxvk> ")) {
+    if (!image_path)
+        image_path = image;
+    int background = shader_directory ? mxvk_console_background_load(image_path, shader_directory)
+                                      : mxvk_sprite_load(image_path, vertex, fragment);
+    if (!background) {
+        cstd_puts("Could not load the console background.");
+        mxvk_close();
+        return 2;
+    }
+    if (!mxvk_font(font, 20) || !mxvk_console_attach(font, font_size, "mxvk> ")) {
         mxvk_close();
         return 2;
     }
     mxvk_console_print("Press F3 to open or close the console.");
+    if (shader_directory)
+        mxvk_console_print("Press Shift+Up or Shift+Down to change the background shader.");
     mxvk_console_print("Type help for commands, or enter ls-C code.");
 
     unsigned long long start = mxvk_ticks();
@@ -193,8 +212,7 @@ int main(int argc, char **argv) {
         height = mxvk_height();
         float elapsed = (float)(mxvk_ticks() - start) / 1000.0f;
         if (width > 0 && height > 0 &&
-            (!mxvk_sprite_params(background, elapsed, 0.0f, 0.0f, 0.0f) ||
-             !mxvk_sprite_draw(background, 0, 0, width, height))) {
+            !mxvk_console_background_draw(background, elapsed, width, height)) {
             result = 3;
             break;
         }
@@ -202,6 +220,9 @@ int main(int argc, char **argv) {
             mxvk_text("MXVK Console Demo", 14, 12, 255, 255, 255, 255);
             mxvk_text("Press F3 to toggle the console. Press Escape to quit when it is hidden.",
                       14, 38, 180, 180, 220, 255);
+            if (shader_directory)
+                mxvk_text("Press Shift+Up or Shift+Down to change the background shader.",
+                          14, 64, 180, 180, 220, 255);
         }
         int presented = mxvk_present();
         if (presented <= 0) {

@@ -92,6 +92,16 @@ Pass `-p PATH` after `--` to use another asset root containing a `data`
 directory. The demo also accepts `-r WIDTHxHEIGHT`, `-f` for fullscreen, and
 `--enable-vsync`.
 
+Pass `--image PNG` to replace the bundled `background.png`. Pass
+`--shaders DIRECTORY` to load a shader pack in the same format as the video
+demo. Press **Shift+Up** for the next shader or **Shift+Down** for the previous
+one with the console open or closed. The list wraps in filename order, and the
+window title shows the selected shader.
+
+```sh
+ls-c -m cstd,mxvk -r examples/mxvk/console-demo.c --instructions 0 -- --image "images/my background.png" --shaders shaders
+```
+
 The console starts at 20 pt. Set the starting size with `--font-size POINTS`
 after `--`, or press F3 and enter `font-size POINTS` to resize the open console.
 Both accept whole numbers from 1 to 128. For example:
