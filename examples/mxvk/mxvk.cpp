@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <deque>
 #include <exception>
 #include <limits>
 #include <map>
@@ -88,6 +89,14 @@ namespace {
                 entry.queued = false;
         }
 
+        void set_render_extent(int width, int height) {
+#ifdef MXVK_WITH_FFMPEG_CAPTURE
+            if (recording())
+                flushFrameReadbacks();
+#endif
+            setRenderExtent(width, height);
+        }
+
         long long read_pixel(int x, int y) const {
             if (x < 0 || y < 0 || static_cast<uint32_t>(x) >= latest_frame_readback_width || static_cast<uint32_t>(y) >= latest_frame_readback_height)
                 return -1;
@@ -116,7 +125,7 @@ namespace {
         std::unique_ptr<mxvk::VK_Mixer> mixer;
 #endif
 #ifdef MXVK_WITH_FFMPEG_CAPTURE
-        bool start_recording(const char *path, float fps, const char *codec) {
+        bool start_recording(const char *path, float fps, const char *codec, const char *encoder_options, bool manual) {
             if (writer || !ensureRenderResources())
                 return false;
             flushFrameReadbacks();
@@ -124,12 +133,15 @@ namespace {
             EncodeOptions options;
             if (codec && *codec)
                 options.codec = codec;
+            if (encoder_options)
+                options.ffmpeg_options = encoder_options;
             options.block_when_full = true;
             auto recording = std::make_unique<Writer>();
             if (!recording->open(path, static_cast<int>(extent.width), static_cast<int>(extent.height), fps, options))
                 return false;
             recording_extent = extent;
             recording_failed = false;
+            manual_recording = manual;
             readback_before_recording = frame_readback_enabled;
             setFrameReadbackEnabled(true);
             writer = std::move(recording);
@@ -144,13 +156,17 @@ namespace {
             } catch (...) {
                 recording_failed = true;
             }
+            const bool success = !recording_failed && frame_selection.empty();
             auto recording = std::move(writer);
+            frame_selection.clear();
             setFrameReadbackEnabled(readback_before_recording);
             recording->close();
-            return !recording_failed;
+            return success;
         }
 
         bool recording() const { return writer != nullptr; }
+        bool recording_manually() const { return recording() && manual_recording; }
+        bool record_present = false;
 #endif
 
       private:
@@ -213,15 +229,42 @@ namespace {
         VkExtent2D recording_extent{};
         bool recording_failed = false;
         bool readback_before_recording = false;
+        bool manual_recording = false;
+        std::deque<bool> frame_selection;
+
+        void onSwapchainAboutToRecreate() override {
+            if (writer)
+                flushFrameReadbacks();
+        }
+
+        void onFrameReadbackScheduled() override {
+            // Readback can arrive on a later present, including for preview frames.
+            if (recording_manually())
+                frame_selection.push_back(record_present);
+        }
 
         void onFrameReadback(std::vector<std::uint8_t> &pixels, uint32_t width, uint32_t height) override {
-            if (!writer || recording_failed)
+            if (!writer)
+                return;
+            if (manual_recording) {
+                if (frame_selection.empty()) {
+                    recording_failed = true;
+                    return;
+                }
+                const bool selected = frame_selection.front();
+                frame_selection.pop_front();
+                if (!selected)
+                    return;
+            }
+            if (recording_failed)
                 return;
             if (width != recording_extent.width || height != recording_extent.height) {
                 recording_failed = true;
                 return;
             }
+            const auto frame_count = writer->get_frame_count();
             writer->write(pixels.data());
+            recording_failed = writer->get_frame_count() == frame_count;
         }
 #endif
     };
@@ -381,13 +424,17 @@ LS_MXVK_EXPORT int mxvk_render_size(int width, int height) {
     return with_window([&](ModuleWindow &window) {
         if (width < 0 || height < 0 || ((width == 0) != (height == 0)) || (window.headless() && width == 0))
             return 0;
-        window.setRenderExtent(width, height);
+        window.set_render_extent(width, height);
         return 1;
     });
 }
 
 LS_MXVK_EXPORT int mxvk_window_title(const char *title) {
     return with_window([&](ModuleWindow &window) { return window.getSDLWindow() && SDL_SetWindowTitle(window.getSDLWindow(), required_string(title)); });
+}
+
+LS_MXVK_EXPORT int mxvk_window_resizable(int enabled) {
+    return with_window([&](ModuleWindow &window) { return window.getSDLWindow() && SDL_SetWindowResizable(window.getSDLWindow(), enabled != 0); });
 }
 
 LS_MXVK_EXPORT int mxvk_window_fullscreen(int enabled) {
@@ -435,6 +482,8 @@ LS_MXVK_EXPORT float mxvk_mouse_y(void) {
 }
 
 LS_MXVK_EXPORT unsigned long long mxvk_ticks(void) { return SDL_GetTicks(); }
+
+LS_MXVK_EXPORT void mxvk_delay(unsigned int milliseconds) { SDL_Delay(milliseconds); }
 
 LS_MXVK_EXPORT int mxvk_gamepads(void) {
     return with_window([](ModuleWindow &window) { return window.headless() ? 0 : mxvk::VK_Controller::joysticks(); });
@@ -785,13 +834,32 @@ LS_MXVK_EXPORT int mxvk_has_recording(void) {
 #endif
 }
 
-LS_MXVK_EXPORT int mxvk_record_start([[maybe_unused]] const char *path, [[maybe_unused]] float fps, [[maybe_unused]] const char *codec) {
+LS_MXVK_EXPORT int mxvk_record_start_options([[maybe_unused]] const char *path, [[maybe_unused]] float fps, [[maybe_unused]] const char *codec,
+                                           [[maybe_unused]] const char *encoder_options, [[maybe_unused]] int manual) {
 #ifdef MXVK_WITH_FFMPEG_CAPTURE
     return with_window([&](ModuleWindow &window) {
-        return std::isfinite(fps) && fps > 0 && window.start_recording(required_string(path), fps, codec);
+        return std::isfinite(fps) && fps >= 0.001f && fps < std::numeric_limits<int>::max() / 1000.0 &&
+               window.start_recording(required_string(path), fps, codec, encoder_options, manual != 0);
     });
 #else
     return 0;
+#endif
+}
+
+LS_MXVK_EXPORT int mxvk_record_start(const char *path, float fps, const char *codec) {
+    return mxvk_record_start_options(path, fps, codec, "", 0);
+}
+
+LS_MXVK_EXPORT int mxvk_record_present(void) {
+#ifdef MXVK_WITH_FFMPEG_CAPTURE
+    if (!active_window || !active_window->recording_manually())
+        return -1;
+    active_window->record_present = true;
+    const int result = mxvk_present();
+    active_window->record_present = false;
+    return result;
+#else
+    return -1;
 #endif
 }
 

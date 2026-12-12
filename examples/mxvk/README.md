@@ -56,6 +56,46 @@ module by name to run any program using the imports:
 ./build/mxvk-demo/ls-c --module mxvk --print-result examples/mxvk/demo.c
 ```
 
+## Play a video file or camera
+
+Build with `-DCV=ON` for OpenCV capture. Pass the source after `--`.
+
+```sh
+ls-c -m cstd,mxvk --instructions 0 -r examples/mxvk/video-demo.c -- "clips/my video.mp4"
+ls-c -m cstd,mxvk --instructions 0 -r examples/mxvk/video-demo.c -- 0
+```
+
+A source made entirely of digits selects a zero-based camera index. Use a path
+such as `./0` for a numeric filename. File playback uses the reported frame
+rate, with a 30 fps fallback. The demo plays video without audio and exits at
+the end of a file, on Escape, or when the window closes.
+
+## Write sprite frames with MXWrite
+
+Build with `-DWITH_MXWRITE=ON` to require FFmpeg-backed output. Add an output
+path to the playback demo to save the rendered video sprite while it plays.
+The optional arguments are FPS, FFmpeg encoder name, and one quoted string of
+encoder options.
+
+```sh
+ls-c -m cstd,mxvk --instructions 0 -r examples/mxvk/video-demo.c -- \
+    input.mp4 output.mp4 29.97 libx264 "-preset fast -crf 20"
+```
+
+If omitted, the output FPS comes from the source and MXWrite selects the
+encoder. Output FPS sets the timing of the written frames. The demo submits
+each rendered frame once, so changing the output FPS changes playback speed
+in the saved file. The demo uses the window's canvas size for recording and
+fits the sprite inside it.
+
+To record your own sprite animation, queue each sprite draw as usual.
+Start with `mxvk_record_start_options(path, fps, codec, encoder_options, 1)`
+and call `mxvk_record_present()` for each frame you want written. Use
+`mxvk_present()` for preview frames and call `mxvk_record_stop()` to finalize
+the file. Each encoded frame contains the rendered canvas, including sprite
+shaders and any other scene content you draw. Headless renderers can use the
+same API, without OpenCV, to encode generated sprite frames.
+
 ## API
 
 The full signatures are in [mxvk.ls-h](mxvk.ls-h). Call the API from the
@@ -77,7 +117,7 @@ Sprite, model, and capture functions return positive handles on creation and
 | Readback | `mxvk_snapshot` saves a rendered frame as PNG. With readback enabled, `mxvk_pixel` returns the latest available pixel as `0xRRGGBBAA` or `-1` if unavailable or out of bounds. Readback is enabled by default in headless mode. Windowed readback may lag the current frame. |
 | Capture | With `mxvk_has_capture()` true, open a video file or camera, then use `mxvk_capture_read` to upload its next frame into a sprite. A return of `0` means that no frame was read. `mxvk_capture_get` accepts OpenCV `CAP_PROP_*` IDs. MXVK selects the CUDA path when the device and image support it. `mxvk_has_cuda()` reports build support. |
 | Audio | With `mxvk_has_audio()` true, use `mxvk_audio_load` and `mxvk_audio_play` with a matching music flag. IDs and playback results are nonnegative on success. A loop count of `0` plays once, and `-1` loops. |
-| Recording | With `mxvk_has_recording()` true, start with an output path, frame rate, and an FFmpeg encoder name or an empty string for automatic selection. Keep the render size fixed until `mxvk_record_stop` finalizes the file. Closing the renderer also finalizes an active recording. |
+| Recording | With `mxvk_has_recording()` true, `mxvk_record_start` records every presented frame. `mxvk_record_start_options` also accepts FFmpeg-style encoder options and a manual flag. Pass an empty codec for automatic selection. In manual mode `mxvk_record_present` selects frames for encoding and has the same return values as `mxvk_present`. Keep the render size fixed until `mxvk_record_stop` finalizes the file. Closing the renderer also finalizes an active recording. |
 
 ## Render a PNG without opening a window
 
