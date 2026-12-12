@@ -58,12 +58,34 @@ module by name to run any program using the imports:
 
 ## Play a video file or camera
 
-Build with `-DCV=ON` for OpenCV capture. Pass the source after `--`.
+Build with `-DCV=ON` for OpenCV capture. The demo uses the same animated image
+shaders for file and camera frames, including frames saved to an output file.
+It looks for `image.vert.spv` and `image.frag.spv` together in the working
+directory's `data` folder, then in `data` beside `video-demo.c`. Run from the
+CMake build directory to use the compiled shaders there, or run the two
+`glslc` commands above to place them beside the demo. Pass the source after `--`.
 
 ```sh
 ls-c -m cstd,mxvk --instructions 0 -r examples/mxvk/video-demo.c -- "clips/my video.mp4"
 ls-c -m cstd,mxvk --instructions 0 -r examples/mxvk/video-demo.c -- 0
 ```
+
+Pass `--shaders` and a directory after the video source to browse Vulkan
+fragment shaders. **Up** selects the next shader and **Down** selects the
+previous one. The list wraps in filename order and the current filename is
+shown in the window title. The selected shader also applies to recorded frames.
+
+```powershell
+ls-c -m cstd,mxvk --instructions 0 -r examples/mxvk/video-demo.c -- "clips/my video.mp4" --shaders "C:\Users\lostj\mxvk-install\shaders\vulkan\vk_shaders"
+```
+
+The demo loads `.frag.spv` files from the directory or its `.acmxvk-build`
+subdirectory. It compiles a `.frag` on first selection if there is no compiled
+file. For on-demand compilation, put the Vulkan SDK's `glslc` on `PATH`. The
+demo uses the directory's `sprite.vert.spv` or `sprite.vert` if present, with
+MXVK's sprite vertex shader as the default. The effects receive the video
+texture, frame history, time, resolution, and mouse state. Audio-reactive
+effects receive silent audio inputs.
 
 A source made entirely of digits selects a zero-based camera index. Use a path
 such as `./0` for a numeric filename. File playback uses the reported frame

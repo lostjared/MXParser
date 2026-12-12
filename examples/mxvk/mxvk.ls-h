@@ -46,6 +46,9 @@ __import__ int mxvk_sprite_upload_hex(int sprite, int width, int height, const c
 __import__ int mxvk_sprite_filter(int sprite, int linear);
 __import__ int mxvk_sprite_params(int sprite, float p1, float p2, float p3, float p4);
 __import__ int mxvk_sprite_effects(int sprite, int enabled);
+__import__ int mxvk_video_sprite_create(const char *directory);
+__import__ int mxvk_video_shader_step(int sprite, int direction);
+__import__ int mxvk_video_shader_frame(int sprite, float elapsed, float delta, float fps, unsigned int frame);
 __import__ int mxvk_post_shader(const char *fragment_shader);
 __import__ int mxvk_post_params(float p1, float p2, float p3, float p4);
 __import__ int mxvk_post_time(int enabled);

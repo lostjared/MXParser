@@ -26,18 +26,6 @@ target_link_libraries(ls-mxvk PRIVATE mxvk::mxvk)
 mxparser_warnings(ls-mxvk)
 
 set(mxvk_assets_target_dir "$<TARGET_FILE_DIR:ls-mxvk>/data")
-add_custom_target(ls-mxvk-assets
-    COMMAND ${CMAKE_COMMAND} -E make_directory "${mxvk_assets_target_dir}"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${MXVK_SOURCE_DIR}/mxvk/data/default.ttf"
-        "${mxvk_assets_target_dir}/default.ttf"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${CMAKE_CURRENT_BINARY_DIR}/engine/mxvk/shaders"
-        "${mxvk_assets_target_dir}"
-    DEPENDS ls-mxvk
-    VERBATIM)
-add_dependencies(ls-mxvk-assets mxvk_shaders)
-
 set(mxvk_image_shaders)
 foreach(stage IN ITEMS vert frag)
     set(shader "${CMAKE_CURRENT_SOURCE_DIR}/shaders/image.${stage}")
@@ -48,10 +36,21 @@ foreach(stage IN ITEMS vert frag)
         VERBATIM)
     list(APPEND mxvk_image_shaders "${spirv}")
 endforeach()
+
+add_custom_target(ls-mxvk-assets
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${mxvk_assets_target_dir}"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${MXVK_SOURCE_DIR}/mxvk/data/default.ttf" ${mxvk_image_shaders} "${mxvk_assets_target_dir}"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_BINARY_DIR}/engine/mxvk/shaders"
+        "${mxvk_assets_target_dir}"
+    DEPENDS ls-mxvk ${mxvk_image_shaders}
+    VERBATIM)
+add_dependencies(ls-mxvk-assets mxvk_shaders)
+
 add_custom_target(ls-mxvk-image-assets
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/data/image.png" ${mxvk_image_shaders} "${mxvk_assets_target_dir}"
-    DEPENDS ${mxvk_image_shaders}
+        "${CMAKE_CURRENT_SOURCE_DIR}/data/image.png" "${mxvk_assets_target_dir}"
     VERBATIM)
 add_dependencies(ls-mxvk-image-assets ls-mxvk-assets)
 

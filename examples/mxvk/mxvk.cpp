@@ -1,5 +1,6 @@
 #define SDL_MAIN_HANDLED
 #include <SDL3/SDL_main.h>
+#include <SDL3/SDL_process.h>
 #include <mxvk/mxvk.hpp>
 #include <mxvk/mxvk_abstract_model.hpp>
 #include <mxvk/mxvk_controller.hpp>
@@ -20,12 +21,16 @@
 #include <cstdio>
 #include <deque>
 #include <exception>
+#include <filesystem>
+#include <fstream>
 #include <limits>
 #include <map>
 #include <memory>
+#include <random>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #define LS_MXVK_EXPORT extern "C" __declspec(dllexport)
@@ -34,6 +39,114 @@
 #endif
 
 namespace {
+    namespace fs = std::filesystem;
+
+    struct VideoShaders {
+        static constexpr uint32_t history_layers = 8;
+
+        struct Effect {
+            fs::path source;
+            fs::path binary;
+            bool unavailable = false;
+        };
+
+        explicit VideoShaders(const fs::path &directory) {
+            auto collect = [&](const fs::path &root) {
+                for (const auto &file : fs::directory_iterator(root)) {
+                    if (!file.is_regular_file())
+                        continue;
+                    const auto &path = file.path();
+                    if (path.extension() == ".frag")
+                        effects[path.filename().string()].source = path;
+                    else if (path.extension() == ".spv" && path.stem().extension() == ".frag") {
+                        auto &effect = effects[path.stem().string()];
+                        if (effect.binary.empty())
+                            effect.binary = path;
+                    }
+                }
+            };
+            collect(directory);
+            const auto cache = directory / ".acmxvk-build";
+            if (fs::is_directory(cache))
+                collect(cache);
+            if (effects.empty())
+                throw std::runtime_error("No .frag or .frag.spv files in " + directory.string());
+
+            for (auto entry = effects.begin(); entry != effects.end(); ++entry)
+                ordered.push_back(entry);
+            active = ordered.size();
+
+            for (const auto &root : {directory, cache}) {
+                const auto binary = root / "sprite.vert.spv";
+                const auto source = root / "sprite.vert";
+                if (fs::is_regular_file(binary)) {
+                    vertex = binary.string();
+                    break;
+                }
+                if (fs::is_regular_file(source)) {
+                    vertex = compile(source).string();
+                    break;
+                }
+            }
+        }
+
+        fs::path compile(const fs::path &source) {
+            if (temp.path.empty()) {
+                std::random_device random;
+                const auto root = fs::temp_directory_path();
+                for (int attempt = 0; attempt < 8 && temp.path.empty(); ++attempt) {
+                    const auto candidate = root / ("ls-mxvk-shaders-" + std::to_string(random()));
+                    if (fs::create_directory(candidate))
+                        temp.path = candidate;
+                }
+                if (temp.path.empty())
+                    throw std::runtime_error("Could not create a temporary shader directory");
+            }
+            const auto output = temp.path / (source.filename().string() + ".spv");
+            const auto input_arg = source.string();
+            const auto output_arg = output.string();
+            const char *args[] = {"glslc", input_arg.c_str(), "-o", output_arg.c_str(), nullptr};
+            auto *process = SDL_CreateProcess(args, false);
+            if (!process)
+                throw std::runtime_error(std::string("Could not run glslc: ") + SDL_GetError());
+            int exit_code = -1;
+            const bool finished = SDL_WaitProcess(process, true, &exit_code);
+            SDL_DestroyProcess(process);
+            if (!finished || exit_code != 0)
+                throw std::runtime_error("glslc failed for " + input_arg);
+            return output;
+        }
+
+        const fs::path &fragment(Effect &effect) {
+            if (effect.binary.empty())
+                effect.binary = compile(effect.source);
+            std::ifstream input(effect.binary, std::ios::binary | std::ios::ate);
+            const auto bytes = input.tellg();
+            uint32_t magic = 0;
+            if (bytes < 20 || bytes % 4 != 0 ||
+                !input.seekg(0).read(reinterpret_cast<char *>(&magic), sizeof(magic)) || magic != 0x07230203)
+                throw std::runtime_error("Invalid SPIR-V file: " + effect.binary.string());
+            return effect.binary;
+        }
+
+        std::map<std::string, Effect> effects;
+        std::vector<decltype(effects)::iterator> ordered;
+        size_t active;
+        int sprite = 0;
+        std::string vertex = "sprite.vert.spv";
+
+      private:
+        struct TemporaryDirectory {
+            ~TemporaryDirectory() {
+                if (!path.empty()) {
+                    std::error_code ignored;
+                    fs::remove_all(path, ignored);
+                }
+            }
+            fs::path path;
+        } temp;
+    };
+
     struct Model {
         mxvk::VKAbstractModel model;
         mxvk::UniformBufferObject transform;
@@ -112,6 +225,7 @@ namespace {
         int last_button = 0;
         mxvk::VK_Controller controller;
         std::map<int, mxvk::VK_Sprite *> sprites2d;
+        std::unique_ptr<VideoShaders> video_shaders;
         std::map<int, mxvk::VK_Sprite3D *> billboards;
         std::map<int, Model> models;
         glm::mat4 view{1.0f};
@@ -595,6 +709,89 @@ LS_MXVK_EXPORT int mxvk_sprite_destroy(int sprite) {
             return 0;
         window.remove_sprite(entry->second);
         window.sprites2d.erase(entry);
+        if (window.video_shaders && window.video_shaders->sprite == sprite)
+            window.video_shaders.reset();
+        return 1;
+    });
+}
+
+LS_MXVK_EXPORT int mxvk_video_sprite_create(const char *directory) {
+    return with_window([&](ModuleWindow &window) {
+        if (window.video_shaders)
+            return 0;
+        auto shaders = std::make_unique<VideoShaders>(fs::absolute(required_string(directory)));
+        // Keep the pack's spectrum bindings valid for video playback without an audio source.
+        shaders->sprite = add_sprite(window.sprites2d, [&] {
+            return window.createSprite(1, 1, shaders->vertex, "", 512, 32);
+        });
+        const int sprite = shaders->sprite;
+        window.video_shaders = std::move(shaders);
+        return sprite;
+    });
+}
+
+LS_MXVK_EXPORT int mxvk_video_shader_step(int sprite, int direction) {
+    return with_sprite(sprite, [&](auto &image) {
+        auto &window = *active_window;
+        auto *shaders = window.video_shaders.get();
+        if (!shaders || shaders->sprite != sprite)
+            return 0;
+
+        const auto count = shaders->ordered.size();
+        const auto previous = shaders->active;
+        auto index = previous;
+        bool idle = false;
+        for (size_t attempt = 0; attempt < count; ++attempt) {
+            if (direction < 0)
+                index = index == 0 || index == count ? count - 1 : index - 1;
+            else
+                index = index >= count - 1 ? 0 : index + 1;
+            if (index == previous)
+                break;
+            auto &[name, effect] = *shaders->ordered[index];
+            if (effect.unavailable)
+                continue;
+            try {
+                const auto path = shaders->fragment(effect).string();
+                if (!idle) {
+                    VK_CHECK_RESULT(vkDeviceWaitIdle(window.getDevice()));
+                    idle = true;
+                }
+                image.setFragmentShaderPath(path);
+            } catch (const std::exception &error) {
+                std::fprintf(stderr, "ls-mxvk: skipping %s: %s\n", name.c_str(), error.what());
+                effect.unavailable = true;
+                continue;
+            }
+            shaders->active = index;
+            if (window.getSDLWindow()) {
+                const auto title = "MXVK Video - " + name + " (" + std::to_string(index + 1) + "/" + std::to_string(count) + ")";
+                SDL_SetWindowTitle(window.getSDLWindow(), title.c_str());
+            }
+            return 1;
+        }
+        if (previous == count)
+            return 0;
+        if (idle)
+            image.setFragmentShaderPath(shaders->ordered[previous]->second.binary.string());
+        return 1;
+    });
+}
+
+LS_MXVK_EXPORT int mxvk_video_shader_frame(int sprite, float elapsed, float delta, float fps, unsigned int frame) {
+    return with_sprite(sprite, [&](auto &image) {
+        float mouse_x = 0.0f, mouse_y = 0.0f;
+        const auto buttons = active_window->getSDLWindow() ? SDL_GetMouseState(&mouse_x, &mouse_y) : 0;
+        const auto extent = active_window->getRenderExtent();
+        const auto phase = frame <= 58 ? frame : (frame - 59) % 100;
+        const float alpha = frame <= 58 ? 0.2f + 0.1f * phase
+                                       : phase < 50 ? 5.9f - 0.1f * phase : 1.1f + 0.1f * (phase - 50);
+        image.setShaderParams(1.0f, 1.0f, 1.0f, elapsed);
+        image.setMouseState(mouse_x, mouse_y, buttons & SDL_BUTTON_LMASK ? 1.0f : 0.0f);
+        image.setUniform0(alpha, elapsed, static_cast<float>(extent.width), static_cast<float>(extent.height));
+        image.setUniform1(delta, 0.0f, 0.0f, fps);
+        image.setUniform2(static_cast<float>(frame), elapsed, 0.0f, 0.0f);
+        image.setUniform3(static_cast<float>(image.getHistoryHead()), static_cast<float>(image.getHistoryLayerCount()), 0.0f, 0.0f);
         return 1;
     });
 }
@@ -911,7 +1108,25 @@ LS_MXVK_EXPORT int mxvk_capture_read([[maybe_unused]] int capture, [[maybe_unuse
 #ifdef MXVK_WITH_CV
     return with_sprite(sprite, [&](auto &image) {
         const auto entry = active_window->captures.find(capture);
-        return entry != active_window->captures.end() && entry->second.readToSprite(image, flip_y != 0);
+        if (entry == active_window->captures.end())
+            return false;
+        const auto *shaders = active_window->video_shaders.get();
+        if (!shaders || shaders->sprite != sprite)
+            return entry->second.readToSprite(image, flip_y != 0);
+
+        cv::Mat rgba;
+        if (!entry->second.readRgba(rgba, flip_y != 0))
+            return false;
+        const bool reset_history = image.getHistoryLayerCount() == 0 ||
+                                   image.getWidth() != rgba.cols || image.getHeight() != rgba.rows;
+        image.updateTexture(rgba.ptr(), rgba.cols, rgba.rows, static_cast<int>(rgba.step));
+        if (reset_history) {
+            image.enableHistoryTexture(rgba.cols, rgba.rows, VideoShaders::history_layers);
+            for (uint32_t layer = 0; layer < VideoShaders::history_layers - 1; ++layer)
+                image.updateHistoryTexture(rgba.ptr(), rgba.cols, rgba.rows, static_cast<int>(rgba.step));
+        }
+        image.updateHistoryTexture(rgba.ptr(), rgba.cols, rgba.rows, static_cast<int>(rgba.step));
+        return true;
     });
 #else
     return 0;
