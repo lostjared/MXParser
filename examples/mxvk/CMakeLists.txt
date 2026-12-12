@@ -9,6 +9,15 @@ set(WITH_CUDA AUTO CACHE STRING "MXVK CUDA support (AUTO, ON, OFF)")
 set(WITH_EIGEN OFF CACHE STRING "MXVK Eigen support (AUTO, ON, OFF)")
 set(WITH_MXWRITE AUTO CACHE STRING "MXVK video writer support (AUTO, ON, OFF)")
 set(WITH_MIXER AUTO CACHE STRING "MXVK audio support (AUTO, ON, OFF)")
+if(MSVC AND NOT CMAKE_CONFIGURATION_TYPES)
+    # MXVK sets its single-config build type from DEBUG_MODE. Match the MSVC runtime of ls-mxvk.
+    string(TOUPPER "${CMAKE_BUILD_TYPE}" mxparser_build_type)
+    if(mxparser_build_type STREQUAL "DEBUG")
+        set(DEBUG_MODE ON)
+    else()
+        set(DEBUG_MODE OFF)
+    endif()
+endif()
 add_subdirectory("${MXVK_SOURCE_DIR}" engine EXCLUDE_FROM_ALL)
 
 add_library(ls-mxvk SHARED mxvk.cpp)
@@ -53,6 +62,28 @@ add_custom_target(ls-mxvk-image-assets
         "${CMAKE_CURRENT_SOURCE_DIR}/data/image.png" "${mxvk_assets_target_dir}"
     VERBATIM)
 add_dependencies(ls-mxvk-image-assets ls-mxvk-assets)
+
+set(mxvk_console_source "${MXVK_SOURCE_DIR}/examples/console_demo/data")
+set(mxvk_console_data "$<TARGET_FILE_DIR:ls-mxvk>/console-demo/data")
+set(mxvk_console_shaders)
+foreach(name IN ITEMS sprite.vert background_pulse.frag)
+    set(shader "${mxvk_console_source}/${name}")
+    set(spirv "${CMAKE_CURRENT_BINARY_DIR}/console-demo/${name}.spv")
+    add_custom_command(OUTPUT "${spirv}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/console-demo"
+        COMMAND "${GLSLC_EXECUTABLE}" "${shader}" -o "${spirv}"
+        DEPENDS "${shader}"
+        VERBATIM)
+    list(APPEND mxvk_console_shaders "${spirv}")
+endforeach()
+
+add_custom_target(ls-mxvk-console-assets
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${mxvk_console_data}"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${mxvk_console_source}/background.png" "${mxvk_console_source}/font.ttf"
+        ${mxvk_console_shaders} "${mxvk_console_data}"
+    DEPENDS ${mxvk_console_shaders}
+    VERBATIM)
 
 set(mxvk_darkside_source "${MXVK_SOURCE_DIR}/python-examples/darkside")
 set(mxvk_darkside_data "$<TARGET_FILE_DIR:ls-mxvk>/darkside/data")

@@ -139,10 +139,10 @@ namespace mx {
         std::vector<std::string> arguments;
         for (auto &argument : node.arguments) {
             argument->accept(*this);
-            auto temp = get_temp();
-            stream << "SET " << temp << ", " << values.back() << "\n";
+            auto argument_register = get_temp();
+            stream << "SET " << argument_register << ", " << values.back() << "\n";
             values.pop_back();
-            arguments.push_back(temp);
+            arguments.push_back(argument_register);
         }
         for (const auto &argument : arguments)
             stream << "ARG " << argument << "\n";
@@ -279,27 +279,27 @@ namespace mx {
         std::function<void(ASTNode &)> collect = [&](ASTNode &statement) {
             if (dynamic_cast<SwitchNode *>(&statement))
                 return;
-            if (auto n = dynamic_cast<CaseNode *>(&statement)) {
-                labels[n] = get_temp();
-                cases.push_back(n);
-                collect(*n->statement);
-            } else if (auto n = dynamic_cast<DefaultNode *>(&statement)) {
-                labels[n] = get_temp();
-                fallback = labels[n];
-                collect(*n->statement);
-            } else if (auto n = dynamic_cast<BlockNode *>(&statement)) {
-                for (auto &child : n->statements)
+            if (auto case_node = dynamic_cast<CaseNode *>(&statement)) {
+                labels[case_node] = get_temp();
+                cases.push_back(case_node);
+                collect(*case_node->statement);
+            } else if (auto default_node = dynamic_cast<DefaultNode *>(&statement)) {
+                labels[default_node] = get_temp();
+                fallback = labels[default_node];
+                collect(*default_node->statement);
+            } else if (auto block = dynamic_cast<BlockNode *>(&statement)) {
+                for (auto &child : block->statements)
                     collect(*child);
-            } else if (auto n = dynamic_cast<IfNode *>(&statement)) {
-                collect(*n->then_statement);
-                if (n->else_statement)
-                    collect(*n->else_statement);
-            } else if (auto n = dynamic_cast<WhileNode *>(&statement))
-                collect(*n->body);
-            else if (auto n = dynamic_cast<DoWhileNode *>(&statement))
-                collect(*n->body);
-            else if (auto n = dynamic_cast<ForNode *>(&statement))
-                collect(*n->body);
+            } else if (auto branch = dynamic_cast<IfNode *>(&statement)) {
+                collect(*branch->then_statement);
+                if (branch->else_statement)
+                    collect(*branch->else_statement);
+            } else if (auto while_loop = dynamic_cast<WhileNode *>(&statement))
+                collect(*while_loop->body);
+            else if (auto do_loop = dynamic_cast<DoWhileNode *>(&statement))
+                collect(*do_loop->body);
+            else if (auto for_loop = dynamic_cast<ForNode *>(&statement))
+                collect(*for_loop->body);
         };
         collect(*node.body);
         node.condition->accept(*this);

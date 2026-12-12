@@ -41,6 +41,55 @@ The demo looks for `data/image.png` in the working directory and then next to
 `image-demo.c`. Both SPIR-V files must be in the same `data` directory as the
 image.
 
+## In-window console
+
+Run [console-demo.c](console-demo.c) with the MXVK console demo's animated
+background and font.
+
+```sh
+cmake --build build/mxvk-demo --target run-mxvk-console
+```
+
+Press F3 to toggle the console. Escape hides it when open and exits when
+hidden. The console supports `help`, `clear`, `echo`, `about`, `quit`, and
+`exit`. Other lines are evaluated as ls-C. Use `eval <source>` to explicitly
+submit a script, including one that starts with a command name. For example,
+enter `int count = 0;` and then `++count`, or change the window title with
+`mxvk_window_title("Scripted title");`.
+
+The translucent console leaves a narrow margin around the window. Scripts can
+read from it with `cstd_scanf`, `cstd_getchar`, `cstd_fscanf(stdin, ...)`, or
+`cstd_fgets(..., stdin)`.
+Enter submits a line at the `stdin>` prompt. Ctrl+D sends EOF and Ctrl+C
+interrupts the script. The window keeps updating during interpreted loops and
+while waiting for console input. Try entering this script, then type a number
+and press Enter:
+
+```c
+{ int n; cstd_printf("Number? "); if (cstd_scanf("%d", &n) == 1) cstd_printf("You entered %d\n", n); }
+```
+
+The CMake target compiles the original demo shaders and stages them with the
+PNG and font under `console-demo/data` in the build directory. The demo checks
+for `console-demo/data` in the working directory, then beside `console-demo.c`.
+To use the bundled assets from the repository root, run:
+
+```sh
+ls-c -m cstd,mxvk -r examples/mxvk/console-demo.c --instructions 0
+```
+
+Pass `-p PATH` after `--` to use another asset root containing a `data`
+directory. The demo also accepts `-r WIDTHxHEIGHT`, `-f` for fullscreen, and
+`--enable-vsync`.
+
+The console starts at 20 pt. Set the starting size with `--font-size POINTS`
+after `--`, or press F3 and enter `font-size POINTS` to resize the open console.
+Both accept whole numbers from 1 to 128. For example:
+
+```sh
+ls-c -m cstd,mxvk -r examples/mxvk/console-demo.c --instructions 0 -- --font-size 28
+```
+
 ## Darkside prism
 
 Run the [ls-C port](darkside.c) of MXVK's Python Darkside example with:

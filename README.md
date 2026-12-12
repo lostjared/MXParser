@@ -96,17 +96,18 @@ Use an x64 Visual Studio developer shell with C++23 `<generator>` support
 (tested with Visual Studio 2026) and CMake and Ninja on `PATH`. Install MXLex
 with the same compiler, architecture, and build configuration. Set
 `VCPKG_ROOT` to your vcpkg checkout and run these PowerShell commands from
-the MXParser checkout.
+the MXParser checkout. CMake defaults to `C:\acmx\lsc` on Windows and looks
+there for MXLex. Set `CMAKE_INSTALL_PREFIX` at configure time to change the
+destination and `CMAKE_PREFIX_PATH` if MXLex is installed elsewhere.
 
 ```powershell
 & "$env:VCPKG_ROOT/vcpkg.exe" install libffi:x64-windows pcre2:x64-windows
-$prefix = "$env:USERPROFILE/.local"
-cmake -S . -B build/windows -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows "-DCMAKE_PREFIX_PATH=$prefix"
+cmake -S . -B build/windows -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows
 cmake --build build/windows
 ctest --test-dir build/windows --output-on-failure
-cmake --install build/windows --prefix "$prefix"
+cmake --install build/windows
 $env:Path = "$env:VCPKG_ROOT/installed/x64-windows/bin;$env:Path"
-& "$prefix/bin/ls-c.exe" --module cstd -e "cstd_sqrt(81.0)"
+& "C:/acmx/lsc/bin/ls-c.exe" --module cstd -e "cstd_sqrt(81.0)"
 ```
 
 For the optional graphics module, install `sdl3:x64-windows` and configure
@@ -119,7 +120,7 @@ steps. Run `ls-c.exe --repl` to use Windows console line editing.
 On Windows, run `python install-mxparser.py` in the same developer shell used
 to install MXLex with Pcons. Make `pkgconf` available on `PATH` and add the
 vcpkg triplet's `lib/pkgconfig` directory to `PKG_CONFIG_PATH`. The installer
-defaults to `%USERPROFILE%\.local`. Use `--prefix` to change the install
+defaults to `C:\acmx\lsc`. Use `--prefix` to change the install
 location and `--mxlex-prefix` if MXLex is installed elsewhere.
 
 After installing MXLex, run from the MXParser repository:

@@ -31,7 +31,7 @@ namespace {
                 if constexpr (std::is_same_v<T, std::monostate>)
                     throw std::runtime_error("void result");
                 else
-                    return value;
+                    return static_cast<long double>(value);
             },
             value);
     }

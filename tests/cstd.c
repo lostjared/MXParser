@@ -3,6 +3,39 @@ int *allocate_values(void) {
     return cstd_malloc(3 * sizeof(int));
 }
 
+int script_value = 6;
+
+int test_eval(void) {
+    char *output = cstd_eval("int scale(int value) { return value * 7; }");
+    if (!output || output[0])
+        return 0;
+    cstd_free(output);
+
+    output = cstd_eval("script_value = scale(script_value);");
+    if (!output || output[0] || script_value != 42)
+        return 0;
+    cstd_free(output);
+
+    output = cstd_eval("script_value + cstd_abs(-1)");
+    if (!output || cstd_strcmp(output, "43") != 0)
+        return 0;
+    cstd_free(output);
+
+    output = cstd_eval("{ cstd_puts(\"keep  spacing\"); cstd_putchar('X'); cstd_printf(\"%d\", script_value); printf(\"!\"); }");
+    if (!output || cstd_strcmp(output, "keep  spacing\nX42!") != 0)
+        return 0;
+    cstd_free(output);
+
+    output = cstd_eval("int broken =");
+    if (!output || cstd_strncmp(output, "Error: ", 7) != 0)
+        return 0;
+    cstd_free(output);
+    output = cstd_eval("script_value");
+    int ok = output && cstd_strcmp(output, "42") == 0;
+    cstd_free(output);
+    return ok;
+}
+
 int main(void) {
     if (cstd_abs(-42) != 42 || cstd_sqrt(81.0) != 9.0 ||
         cstd_pow(2.0, 5.0) != 32.0 || cstd_round(-2.5) != -3.0)
@@ -215,5 +248,7 @@ int main(void) {
         (int32_t)-1 >= 0 || (uint32_t)-1 != 4294967295U ||
         (int64_t)-1 >= 0 || (uint64_t)-1 != 18446744073709551615ULL)
         return 35;
+    if (!test_eval())
+        return 36;
     return 42;
 }

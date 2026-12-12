@@ -633,11 +633,11 @@ namespace mx {
                 return found->second;
             ExpressionInfo result;
             const auto &where = expression.location;
-            if (auto node = dynamic_cast<const NumberNode *>(&expression))
-                result = number(*node);
-            else if (auto node = dynamic_cast<const LiteralNode *>(&expression)) {
-                const auto &text = node->value.get_token();
-                if (node->value.get_type() == TOKEN_TYPE::FLOAT_VALUE) {
+            if (auto numeric_node = dynamic_cast<const NumberNode *>(&expression))
+                result = number(*numeric_node);
+            else if (auto literal_node = dynamic_cast<const LiteralNode *>(&expression)) {
+                const auto &text = literal_node->value.get_token();
+                if (literal_node->value.get_type() == TOKEN_TYPE::FLOAT_VALUE) {
                     char suffix = text.back();
                     result.type = Type::scalar_type(suffix == 'f' || suffix == 'F' ? S::Float : suffix == 'l' || suffix == 'L' ? S::LongDouble : S::Double);
                     long double value = 0;
@@ -648,7 +648,7 @@ namespace mx {
                     }
                     require(std::isfinite(value) && std::abs(value) <= (bare(result.type)->scalar == S::Float ? std::numeric_limits<float>::max() : std::numeric_limits<double>::max()), where, "Floating literal exceeds the scalar data model");
                     result.constant_expression = true;
-                } else if (node->value.get_type() == TOKEN_TYPE::CHARACTER_VALUE) {
+                } else if (literal_node->value.get_type() == TOKEN_TYPE::CHARACTER_VALUE) {
                     require(text.starts_with("'"), where, "Unsupported feature: wide character literals");
                     result.type = Type::scalar_type(S::Int);
                     result.constant_expression = true;
@@ -670,10 +670,10 @@ namespace mx {
                     result.type = Type::array(Type::scalar_type(S::Char), length);
                     result.lvalue = true;
                 }
-            } else if (auto node = dynamic_cast<const VariableNode *>(&expression)) {
-                auto name = node->var.get_token();
+            } else if (auto variable_node = dynamic_cast<const VariableNode *>(&expression)) {
+                auto name = variable_node->var.get_token();
                 auto symbol = table.lookup(name);
-                require(symbol && symbol->kind != SemanticSymbolKind::Typedef, SourceLocation::from_token(node->var), "Undeclared identifier: " + name);
+                require(symbol && symbol->kind != SemanticSymbolKind::Typedef, SourceLocation::from_token(variable_node->var), "Undeclared identifier: " + name);
                 result.type = symbol->type;
                 result.symbol = symbol;
                 if (symbol->kind == SemanticSymbolKind::Enumerator) {
@@ -681,11 +681,11 @@ namespace mx {
                     result.integer_constant = symbol->integer_constant;
                 }
                 result.lvalue = symbol->kind == SemanticSymbolKind::Object;
-            } else if (auto node = dynamic_cast<const UnaryNode *>(&expression)) {
-                auto value = infer(*node->value);
+            } else if (auto unary_node = dynamic_cast<const UnaryNode *>(&expression)) {
+                auto value = infer(*unary_node->value);
                 auto type = decay(value.type);
-                auto op = node->op.get_token();
-                auto source = SourceLocation::from_token(node->op);
+                auto op = unary_node->op.get_token();
+                auto source = SourceLocation::from_token(unary_node->op);
                 if (op == "&") {
                     require(bare(value.type)->kind != K::Function, source, "Unsupported feature: function pointers");
                     require(value.lvalue, source, "Address-of requires an lvalue");
@@ -714,10 +714,10 @@ namespace mx {
                             result.integer_constant = (uint64_t(0) - raw) & mask(result.type);
                     }
                 }
-            } else if (auto node = dynamic_cast<const BinaryNode *>(&expression)) {
-                auto left = infer(*node->left), right = infer(*node->right);
-                auto op = node->op.get_token();
-                auto source = SourceLocation::from_token(node->op);
+            } else if (auto binary_node = dynamic_cast<const BinaryNode *>(&expression)) {
+                auto left = infer(*binary_node->left), right = infer(*binary_node->right);
+                auto op = binary_node->op.get_token();
+                auto source = SourceLocation::from_token(binary_node->op);
                 if (assignment_operator(op)) {
                     modifiable(left, source);
                     if (op == "=")
@@ -737,9 +737,9 @@ namespace mx {
                     if (result.constant_expression)
                         result.integer_constant = fold_binary(op, left, right, result.type);
                 }
-            } else if (auto node = dynamic_cast<const ConditionalNode *>(&expression)) {
-                auto condition = infer(*node->condition), left = infer(*node->then_expr), right = infer(*node->else_expr);
-                require(scalar(decay(condition.type)), node->condition->location, "Conditional test requires scalar type");
+            } else if (auto conditional_node = dynamic_cast<const ConditionalNode *>(&expression)) {
+                auto condition = infer(*conditional_node->condition), left = infer(*conditional_node->then_expr), right = infer(*conditional_node->else_expr);
+                require(scalar(decay(condition.type)), conditional_node->condition->location, "Conditional test requires scalar type");
                 auto a = decay(left.type), b = decay(right.type);
                 if (arithmetic(a) && arithmetic(b))
                     result.type = ScalarDataModel::arithmetic_type(a, b);
@@ -763,9 +763,9 @@ namespace mx {
                     if (selected.integer_constant)
                         result.integer_constant = converted(*selected.integer_constant, selected.type, result.type);
                 }
-            } else if (auto node = dynamic_cast<const CastNode *>(&expression)) {
-                auto value = infer(*node->value);
-                result.type = resolve(node->declared_type(), where);
+            } else if (auto cast_node = dynamic_cast<const CastNode *>(&expression)) {
+                auto value = infer(*cast_node->value);
+                result.type = resolve(cast_node->declared_type(), where);
                 auto source = decay(value.type);
                 bool valid = void_type(result.type) || (arithmetic(result.type) && arithmetic(source));
                 valid |= pointer(result.type) && (pointer(source) || value.null_pointer_constant);
@@ -775,8 +775,8 @@ namespace mx {
                 result.constant_expression = value.constant_expression && arithmetic(result.type) && arithmetic(source);
                 if (integer(result.type) && value.integer_constant)
                     result.integer_constant = converted(*value.integer_constant, value.type, result.type);
-                if (integer(result.type) && floating(source) && dynamic_cast<const LiteralNode *>(node->value.get())) {
-                    auto numeric = std::stold(dynamic_cast<const LiteralNode &>(*node->value).value.get_token());
+                if (integer(result.type) && floating(source) && dynamic_cast<const LiteralNode *>(cast_node->value.get())) {
+                    auto numeric = std::stold(dynamic_cast<const LiteralNode &>(*cast_node->value).value.get_token());
                     if (bare(result.type)->scalar == S::Bool)
                         result.integer_constant = numeric != 0;
                     else {
@@ -788,8 +788,8 @@ namespace mx {
                 }
                 if (pointer(result.type) && void_type(bare(result.type)->element) && value.null_pointer_constant)
                     result.null_pointer_constant = true;
-            } else if (auto node = dynamic_cast<const SizeofNode *>(&expression)) {
-                auto type = node->value ? infer(*node->value).type : resolve(node->declared_type(), where);
+            } else if (auto sizeof_node = dynamic_cast<const SizeofNode *>(&expression)) {
+                auto type = sizeof_node->value ? infer(*sizeof_node->value).type : resolve(sizeof_node->declared_type(), where);
                 require(complete(type), where, "sizeof requires a complete object type");
                 result.type = Type::scalar_type(S::UnsignedLong);
                 result.constant_expression = true;
@@ -797,47 +797,47 @@ namespace mx {
                     result.integer_constant = ScalarDataModel::size_of(type);
                 } catch (const std::invalid_argument &) {
                 }
-            } else if (auto node = dynamic_cast<const CallNode *>(&expression)) {
-                auto callee = infer(*node->callee);
-                require(dynamic_cast<const VariableNode *>(node->callee.get()) != nullptr, where, "Only direct calls to declared functions are supported");
+            } else if (auto call_node = dynamic_cast<const CallNode *>(&expression)) {
+                auto callee = infer(*call_node->callee);
+                require(dynamic_cast<const VariableNode *>(call_node->callee.get()) != nullptr, where, "Only direct calls to declared functions are supported");
                 auto signature = bare(callee.type);
                 require(signature->kind == K::Function && signature->has_prototype, where, "Call requires a visible typed function prototype");
                 const bool builtin = callee.symbol && callee.symbol->builtin;
-                const auto &name = static_cast<const VariableNode &>(*node->callee).var.get_token();
+                const auto &name = static_cast<const VariableNode &>(*call_node->callee).var.get_token();
                 const bool variadic = builtin || variadic_imports.contains(name);
                 if (builtin)
-                    require(!node->arguments.empty(), where, name + " requires a format string");
+                    require(!call_node->arguments.empty(), where, name + " requires a format string");
                 const auto fixed = signature->parameters.size();
-                require(variadic ? fixed <= node->arguments.size() : fixed == node->arguments.size(), where,
+                require(variadic ? fixed <= call_node->arguments.size() : fixed == call_node->arguments.size(), where,
                         "Function call argument count does not match prototype");
                 for (size_t i = 0; i < fixed; ++i)
-                    assignable(signature->parameters[i], infer(*node->arguments[i]), node->arguments[i]->location);
-                for (size_t i = fixed; i < node->arguments.size(); ++i)
-                    require(scalar(decay(infer(*node->arguments[i]).type)), node->arguments[i]->location,
+                    assignable(signature->parameters[i], infer(*call_node->arguments[i]), call_node->arguments[i]->location);
+                for (size_t i = fixed; i < call_node->arguments.size(); ++i)
+                    require(scalar(decay(infer(*call_node->arguments[i]).type)), call_node->arguments[i]->location,
                             name + " arguments must be scalar values or object pointers");
                 result.type = bare(signature->element);
-            } else if (auto node = dynamic_cast<const SubscriptNode *>(&expression)) {
-                auto left = infer(*node->base), right = infer(*node->subscript);
+            } else if (auto subscript_node = dynamic_cast<const SubscriptNode *>(&expression)) {
+                auto left = infer(*subscript_node->base), right = infer(*subscript_node->subscript);
                 auto a = decay(left.type), b = decay(right.type);
                 if (integer(a) && pointer(b))
                     std::swap(a, b);
                 require(pointer(a) && integer(b) && complete(bare(a)->element), where, "Subscript requires an integer and a pointer to a complete object");
                 result.type = bare(a)->element;
                 result.lvalue = true;
-            } else if (auto node = dynamic_cast<const MemberNode *>(&expression)) {
-                auto base = infer(*node->base);
-                auto type = node->op.get_token() == "->" ? decay(base.type) : base.type;
-                if (node->op.get_token() == "->") {
-                    require(pointer(type), SourceLocation::from_token(node->op), "Arrow member access requires a pointer to a struct");
+            } else if (auto member_node = dynamic_cast<const MemberNode *>(&expression)) {
+                auto base = infer(*member_node->base);
+                auto type = member_node->op.get_token() == "->" ? decay(base.type) : base.type;
+                if (member_node->op.get_token() == "->") {
+                    require(pointer(type), SourceLocation::from_token(member_node->op), "Arrow member access requires a pointer to a struct");
                     type = bare(type)->element;
                 }
-                require(bare(type)->kind == K::Tagged && bare(type)->tag == TagKind::Struct, SourceLocation::from_token(node->member), "Member access requires a struct type");
-                require(complete(type), SourceLocation::from_token(node->member), "Member access on incomplete struct");
+                require(bare(type)->kind == K::Tagged && bare(type)->tag == TagKind::Struct, SourceLocation::from_token(member_node->member), "Member access requires a struct type");
+                require(complete(type), SourceLocation::from_token(member_node->member), "Member access on incomplete struct");
                 const auto &fields = members.at(bare(type)->tag_identity);
-                auto field = std::find_if(fields.begin(), fields.end(), [&](const Member &member) { return member.name == node->member.get_token(); });
-                require(field != fields.end(), SourceLocation::from_token(node->member), "Struct has no member named " + node->member.get_token());
+                auto field = std::find_if(fields.begin(), fields.end(), [&](const Member &member) { return member.name == member_node->member.get_token(); });
+                require(field != fields.end(), SourceLocation::from_token(member_node->member), "Struct has no member named " + member_node->member.get_token());
                 result.type = Type::qualified(field->type, type->top_qualifiers());
-                result.lvalue = node->op.get_token() == "->" || base.lvalue;
+                result.lvalue = member_node->op.get_token() == "->" || base.lvalue;
                 result.member_offset = field->offset;
             } else
                 fail(where, "Unsupported expression in semantic validation");

@@ -87,6 +87,7 @@ __import__ int cstd_getchar(void);
 __import__ int cstd_putchar(int c);
 __import__ int cstd_puts(const char *text);
 __import__ int cstd_flush_stdout(void);
+__import__ char *cstd_eval(const char *source);
 
 // Formatted strings
 __import__ int cstd_sprintf(char *buffer, const char *format, ...);

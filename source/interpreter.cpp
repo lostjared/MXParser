@@ -98,8 +98,8 @@ namespace mx {
                     } else if (c == 'x') {
                         value = 0;
                         while (i + 2 < text.size()) {
-                            auto c = text[i + 1];
-                            unsigned digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : 16;
+                            auto hex_char = text[i + 1];
+                            unsigned digit = hex_char >= '0' && hex_char <= '9' ? hex_char - '0' : hex_char >= 'a' && hex_char <= 'f' ? hex_char - 'a' + 10 : hex_char >= 'A' && hex_char <= 'F' ? hex_char - 'A' + 10 : 16;
                             if (digit == 16)
                                 break;
                             value = value * 16 + digit;
@@ -169,6 +169,7 @@ namespace mx {
             CstdOperation operation;
             CstdFileAccess file_access;
             CstdPathAccess path_access;
+            std::shared_ptr<const InteractiveConsole> console;
         };
         std::unordered_map<std::string, ImportedFunction> imported_functions;
         std::string imported_source;
@@ -176,6 +177,11 @@ namespace mx {
         bool in_callback = false;
         ExecutionLimits limits;
         size_t remaining = 0;
+        std::string *eval_output = nullptr;
+        const InteractiveConsole *console_io = nullptr;
+        std::optional<int> console_lookahead;
+        bool console_eof = false;
+        unsigned console_ticks = 0;
         SourceLocation location;
         explicit Implementation(ExecutionLimits limits) : limits(limits) {}
         [[noreturn]] void fail(const std::string &message) const { throw ExecutionException(message, location); }
@@ -185,6 +191,10 @@ namespace mx {
         }
         void tick() {
             require(!interrupt_handler || !interrupt_handler(), "execution interrupted");
+            if (console_io && ++console_ticks == 256) {
+                console_ticks = 0;
+                require(console_io->poll(), "execution interrupted");
+            }
             if (limits.instructions != 0) {
                 require(remaining > 0, "instruction limit exceeded");
                 --remaining;
@@ -1294,12 +1304,83 @@ namespace mx {
         }
         Value print(const std::vector<Value> &input) {
             const auto output = format_output(input);
+            if (eval_output || console_io) {
+                append_eval_output(output);
+                return integer(output.size());
+            }
             try {
                 std::cout.write(output.data(), static_cast<std::streamsize>(output.size()));
             } catch (const std::ios_base::failure &) {
                 return integer(UINT32_MAX);
             }
             return std::cout ? integer(output.size()) : integer(UINT32_MAX);
+        }
+        void append_eval_output(std::string_view text) {
+            if (eval_output) {
+                require(text.size() <= limits.output_bytes - eval_output->size(), "cstd_eval output limit exceeded");
+                eval_output->append(text);
+            } else {
+                console_io->write(text.data(), text.size());
+            }
+        }
+        int read_console_byte() {
+            if (console_lookahead)
+                return *std::exchange(console_lookahead, std::nullopt);
+            const int byte = console_io->read();
+            require(byte != -2, "execution interrupted");
+            console_eof = byte == EOF;
+            return byte;
+        }
+        CstdStream console_input_stream() {
+            return {this, [](void *runtime) { return static_cast<Implementation *>(runtime)->read_console_byte(); },
+                    [](void *runtime, int byte) { static_cast<Implementation *>(runtime)->console_lookahead = byte; },
+                    [](void *) { return 0; }, nullptr};
+        }
+        static bool output_handle(uint64_t handle) {
+            return handle == cstd_stdout_handle || handle == cstd_stderr_handle;
+        }
+        int read_stream(uint64_t handle, const ImportedFunction &imported, const std::function<int(CstdStream)> &read) {
+            if (console_io && handle == cstd_stdin_handle)
+                return read(console_input_stream());
+            return imported.file_access(handle, read);
+        }
+        std::optional<Value> console_stdio(std::span<const Value> args, const ImportedFunction &imported) {
+            using O = CstdOperation;
+            const auto operation = imported.operation;
+            if (operation == O::GetChar)
+                return integer(read_console_byte());
+            if (operation == O::FlushOutput) {
+                console_io->flush();
+                return integer(0);
+            }
+
+            const size_t handle_index = operation == O::PutFileChar || operation == O::PutFileString ? 1 : 0;
+            const auto &parameters = imported.signature->parameters;
+            const auto handle = bits(convert(args[handle_index], parameters[handle_index]));
+            if (handle == cstd_stdin_handle) {
+                if (operation == O::GetFileChar)
+                    return integer(read_console_byte());
+                if (operation == O::FileEof)
+                    return integer(console_eof);
+                if (operation == O::FileError)
+                    return integer(0);
+            } else if (output_handle(handle)) {
+                if (operation == O::PutFileChar) {
+                    const auto byte = static_cast<unsigned char>(bits(convert(args[0], parameters[0])));
+                    const auto character = static_cast<char>(byte);
+                    append_eval_output(std::string_view(&character, 1));
+                    return integer(byte);
+                }
+                if (operation == O::PutFileString) {
+                    append_eval_output(c_string(convert(args[0], parameters[0])));
+                    return integer(0);
+                }
+                if (operation == O::FlushFile) {
+                    console_io->flush();
+                    return integer(0);
+                }
+            }
+            return {};
         }
         Reference format_destination(const Value &value, S kind) {
             const auto type = bare(value.type);
@@ -1500,7 +1581,7 @@ namespace mx {
             const bool reading = imported.operation == CstdOperation::ReadBlock;
             auto buffer = Reference{std::get<Pointer>(convert(args[0], parameters[0]).data), Type::scalar_type(S::UnsignedChar)};
             size_t transferred = 0;
-            imported.file_access(handle, [&](CstdStream stream) {
+            const auto transfer = [&](CstdStream stream) {
                 validate_byte_buffer(buffer, bytes, reading);
                 if (reading) {
                     for (; transferred < bytes; ++transferred, ++buffer.pointer.offset) {
@@ -1518,7 +1599,17 @@ namespace mx {
                     transferred = stream.write(stream.context, data.data(), data.size());
                 }
                 return 0;
-            });
+            };
+            if (reading) {
+                read_stream(handle, imported, transfer);
+            } else if (console_io && output_handle(handle)) {
+                transfer({this, nullptr, nullptr, nullptr, [](void *runtime, const char *data, size_t length) {
+                    static_cast<Implementation *>(runtime)->append_eval_output(std::string_view(data, length));
+                    return length;
+                }});
+            } else {
+                imported.file_access(handle, transfer);
+            }
             return integer(transferred / size, signature->element);
         }
         Value read_file(const std::string &path, const ImportedFunction &imported) {
@@ -1557,7 +1648,7 @@ namespace mx {
             const auto &parameters = imported.signature->parameters;
             const auto mode = c_string(convert(args[1], parameters[1]));
             if (mode.empty() || (mode.front() != 'w' && mode.front() != 'a'))
-                return integer(-1);
+                return integer(static_cast<uint64_t>(-1));
             const auto path = c_string(convert(args[0], parameters[0]));
             const auto text = c_string(convert(args[2], parameters[2]));
             return integer(imported.path_access(path.c_str(), mode.c_str(), [&](CstdStream stream) {
@@ -1575,8 +1666,24 @@ namespace mx {
                 return write_file(args, imported);
             if (operation == O::ReadBlock || operation == O::WriteBlock)
                 return transfer_file_block(args, imported);
+            if (operation == O::PutChar) {
+                const auto byte = static_cast<unsigned char>(bits(convert(args[0], parameters[0])));
+                const auto character = static_cast<char>(byte);
+                append_eval_output(std::string_view(&character, 1));
+                return status(byte);
+            }
+            if (operation == O::PutString) {
+                auto text = c_string(convert(args[0], parameters[0]));
+                text += '\n';
+                append_eval_output(text);
+                return status(0);
+            }
             if (operation == O::Print) {
                 const auto output = format_output(args);
+                if (eval_output || console_io) {
+                    append_eval_output(output);
+                    return integer(output.size());
+                }
                 return status(std::fwrite(output.data(), 1, output.size(), stdout) == output.size() ? int(output.size()) : -1);
             }
             if (operation == O::PrintString || operation == O::PrintBounded) {
@@ -1599,7 +1706,7 @@ namespace mx {
                 return status(scan(input, args.subspan(1), parameters[1]));
             }
             if (operation == O::Scan) {
-                ScanInput input(CstdStream{
+                ScanInput input(console_io ? console_input_stream() : CstdStream{
                     stdin, [](void *stream) { return std::fgetc(static_cast<std::FILE *>(stream)); },
                     [](void *stream, int c) { std::ungetc(c, static_cast<std::FILE *>(stream)); }, nullptr, nullptr,
                 });
@@ -1614,7 +1721,7 @@ namespace mx {
                 const auto buffer = format_destination(convert(args[0], parameters[0]), S::Char);
                 check_buffer(buffer, static_cast<size_t>(capacity));
                 const auto handle = bits(convert(args[2], parameters[2]));
-                const auto result = imported.file_access(handle, [&](CstdStream stream) {
+                const auto result = read_stream(handle, imported, [&](CstdStream stream) {
                     std::string line;
                     while (line.size() < static_cast<size_t>(capacity) - 1) {
                         tick();
@@ -1636,11 +1743,18 @@ namespace mx {
                 return {type, result == 0 ? buffer.pointer : Pointer{}};
             }
             const auto handle = bits(convert(args[0], parameters[0]));
-            return status(imported.file_access(handle, [&](CstdStream stream) {
-                if (operation == O::PrintFile) {
+            if (operation == O::PrintFile && (eval_output || console_io) && output_handle(handle)) {
+                const auto output = format_output(args.subspan(1));
+                append_eval_output(output);
+                return integer(output.size());
+            }
+            if (operation == O::PrintFile) {
+                return status(imported.file_access(handle, [&](CstdStream stream) {
                     const auto output = format_output(args.subspan(1));
                     return stream.write(stream.context, output.data(), output.size()) == output.size() ? int(output.size()) : -1;
-                }
+                }));
+            }
+            return status(read_stream(handle, imported, [&](CstdStream stream) {
                 ScanInput input(stream);
                 return scan(input, args.subspan(1), parameters[1]);
             }));
@@ -1648,7 +1762,10 @@ namespace mx {
         Value invoke(const std::string &name, const std::vector<Value> &arguments, TypePtr signature = {}) {
             if (builtin_print(name))
                 return print(arguments);
-            if (auto imported = imported_functions.find(name); imported != imported_functions.end() && imported->second.operation != CstdOperation::None) {
+            if (auto imported = imported_functions.find(name);
+                imported != imported_functions.end() && imported->second.operation != CstdOperation::None &&
+                (eval_output || console_io || !plain_output(imported->second.operation)) &&
+                (console_io || !interactive_stdio(imported->second.operation))) {
                 const auto &function = imported->second;
                 if (function.operation < CstdOperation::Print)
                     return invoke_memory(name, arguments, std::move(signature), function);
@@ -1656,7 +1773,14 @@ namespace mx {
                 const auto fixed = function.signature->parameters.size();
                 require(variadic(function.operation) ? arguments.size() >= fixed : arguments.size() == fixed, "wrong argument count for " + name);
                 tick();
-                return invoke_stdio(arguments, function);
+                if (function.operation == CstdOperation::Eval)
+                    return eval_source(arguments[0], function.signature);
+                if (function.operation == CstdOperation::ConsoleEval)
+                    return eval_console(arguments, function);
+                if (!interactive_stdio(function.operation))
+                    return invoke_stdio(arguments, function);
+                if (auto value = console_stdio(arguments, function))
+                    return *value;
             }
             if (auto callback = callbacks.find(name); callback != callbacks.end()) {
                 require(!functions.contains(name), "native callback conflicts with C definition: " + name);
@@ -1805,6 +1929,7 @@ namespace mx {
             return name.empty() ? "<struct>" : "<struct " + name + ">";
         }
         std::optional<std::string> query(const FunctionNode &function) {
+            require(frames.size() < limits.recursion, "recursion limit exceeded");
             auto &plan = functions.at(function.name.get_token());
             auto frame = std::make_unique<Frame>();
             frame->plan = &plan;
@@ -1827,8 +1952,83 @@ namespace mx {
                 throw;
             }
         }
+        Value eval_console(std::span<const Value> arguments, const ImportedFunction &imported) {
+            require(!console_io && !eval_output, "cannot start a console evaluation from another evaluation");
+            const auto &parameters = imported.signature->parameters;
+            const auto source = c_string(convert(arguments[0], parameters[0]));
+            const auto background = static_cast<int>(signed_bits(bits(convert(arguments[1], parameters[1])), parameters[1]));
+            if (!imported.console->begin(background))
+                return integer(0);
+
+            console_io = imported.console.get();
+            console_lookahead.reset();
+            console_eof = false;
+            console_ticks = 0;
+            struct RestoreConsole {
+                Implementation &runtime;
+                SourceLocation location;
+                ~RestoreConsole() {
+                    runtime.console_io->end();
+                    runtime.console_io = nullptr;
+                    runtime.location = std::move(location);
+                }
+            } restore{*this, location};
+
+            try {
+                if (auto result = submit(source)) {
+                    console_io->flush();
+                    append_eval_output(*result);
+                    append_eval_output("\n");
+                }
+            } catch (const std::runtime_error &error) {
+                console_io->flush();
+                append_eval_output(std::string("Error: ") + error.what() + "\n");
+            }
+            return integer(1);
+        }
+        Value eval_source(const Value &argument, const TypePtr &signature) {
+            const auto &type = signature->element;
+            const auto source = c_string(convert(argument, signature->parameters.front()));
+            std::string output;
+            struct Restore {
+                Implementation &runtime;
+                std::string *output;
+                SourceLocation location;
+                ~Restore() {
+                    runtime.eval_output = output;
+                    runtime.location = std::move(location);
+                }
+            } restore{*this, eval_output, location};
+            eval_output = &output;
+            const auto append_line = [&](std::string_view text) {
+                if (!output.empty() && output.back() != '\n')
+                    output += '\n';
+                output += text;
+            };
+            try {
+                if (auto result = submit(source))
+                    append_line(*result);
+            } catch (const std::runtime_error &error) {
+                append_line(std::string("Error: ") + error.what());
+            }
+            if (output.size() >= limits.object_bytes || output.size() > limits.output_bytes)
+                return {type, Pointer{}};
+            try {
+                const auto size = output.size() + 1;
+                if (auto *allocation = allocate_storage(size, AllocationKind::Heap)) {
+                    const Pointer pointer{allocation, 0, 0, size};
+                    const auto &character = type->element;
+                    for (size_t i = 0; i < output.size(); ++i)
+                        allocation->cells.emplace_hint(allocation->cells.end(), i, Cell{integer(static_cast<unsigned char>(output[i]), character), true, false});
+                    allocation->cells.emplace_hint(allocation->cells.end(), output.size(), Cell{integer(0, character), true, false});
+                    return {type, pointer};
+                }
+            } catch (const std::bad_alloc &) {
+                // A transcript that cannot be allocated is reported as a null pointer.
+            }
+            return {type, Pointer{}};
+        }
         std::optional<std::string> submit(const std::string &input) {
-            remaining = limits.instructions;
             auto end = input.find_last_not_of(" \t\r\n");
             if (end == std::string::npos)
                 return {};
@@ -1941,6 +2141,7 @@ namespace mx {
     }
     std::optional<std::string> Interpreter::submit(const std::string &source) {
         implementation->require(!implementation->in_callback, "cannot reenter interpreter from native callback");
+        implementation->remaining = limits.instructions;
         return implementation->submit(source);
     }
     void Interpreter::set_interrupt_handler(std::function<bool()> handler) {
@@ -1956,10 +2157,10 @@ namespace mx {
             runtime.require(!runtime.callbacks.contains(function.name) && !runtime.imported_functions.contains(function.name), "native function already registered: " + function.name);
             runtime.require(!runtime.functions.contains(function.name), "native callback conflicts with C definition: " + function.name);
         }
-        runtime.submit(imports.declarations);
+        submit(imports.declarations);
         for (auto &function : imports.functions) {
             runtime.imported_functions.emplace(function.name, Implementation::ImportedFunction{
-                std::move(function.signature), function.operation, std::move(function.file_access), std::move(function.path_access)});
+                std::move(function.signature), function.operation, std::move(function.file_access), std::move(function.path_access), std::move(function.console)});
             if (function.callback)
                 runtime.callbacks.emplace(function.name, std::move(function.callback));
         }

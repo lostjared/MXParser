@@ -90,9 +90,9 @@ namespace mx {
             node.right->accept(*this);
             std::string value = values.back();
             if (op != "=") {
-                auto temp = get_temp();
-                stream << instruction(op.substr(0, op.size() - 1)) << " " << temp << ", " << variable->var.get_token() << ", " << value << "\n";
-                value = temp;
+                auto result = get_temp();
+                stream << instruction(op.substr(0, op.size() - 1)) << " " << result << ", " << variable->var.get_token() << ", " << value << "\n";
+                value = result;
             }
             stream << "SET " << variable->var.get_token() << ", " << value << "\n";
             values.back() = value;
@@ -179,9 +179,9 @@ namespace mx {
 
     std::string ICode::code() {
         if (values.size() == 1 && stream.str().empty()) {
-            std::string temp = get_temp();
-            stream << "CONST " << temp << ", " << values.back() << "\n";
-            values.back() = temp;
+            auto result = get_temp();
+            stream << "CONST " << result << ", " << values.back() << "\n";
+            values.back() = result;
             return stream.str();
         }
         return stream.str();

@@ -3,6 +3,7 @@
 #include <SDL3/SDL_process.h>
 #include <mxvk/mxvk.hpp>
 #include <mxvk/mxvk_abstract_model.hpp>
+#include <mxvk/mxvk_console.hpp>
 #include <mxvk/mxvk_controller.hpp>
 #ifdef MXVK_WITH_CV
 #include <mxvk/mxvk_cv.hpp>
@@ -15,6 +16,7 @@
 #endif
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include "../../source/interactive_console.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -26,6 +28,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string_view>
@@ -157,6 +160,8 @@ namespace {
     class ModuleWindow final : public mxvk::VK_Window {
       public:
         ~ModuleWindow() override {
+            if (console)
+                console->hide();
 #ifdef MXVK_WITH_FFMPEG_CAPTURE
             try {
                 stop_recording();
@@ -226,6 +231,22 @@ namespace {
         int last_button = 0;
         float mouse_wheel_y = 0.0f;
         mxvk::VK_Controller controller;
+        std::unique_ptr<mxvk::VK_Console> console;
+        std::string console_font_path;
+        std::string console_prompt;
+        int console_font_size = 0;
+        Uint64 console_start = 0;
+        struct ConsoleEvaluation {
+            int background = 0;
+            Uint64 next_frame = 0;
+            bool cancelled = false;
+            bool eof = false;
+            std::deque<unsigned char> input;
+            std::string output;
+        };
+        std::optional<ConsoleEvaluation> console_evaluation;
+        std::deque<std::string> console_commands;
+        size_t console_offset = 0;
         std::map<int, mxvk::VK_Sprite *> sprites2d;
         std::unique_ptr<VideoShaders> video_shaders;
         std::map<int, mxvk::VK_Sprite3D *> billboards;
@@ -285,9 +306,40 @@ namespace {
         bool record_present = false;
 #endif
 
+        void resize_console_font(int size) {
+            if (size == console_font_size)
+                return;
+
+            // Check that the font can still be opened before replacing the live font.
+            const mxvk::Font replacement(console_font_path, size);
+            if (text_renderer) {
+                // Cached glyph textures use the font pointer, which SDL_ttf can reuse.
+                if (vkDeviceWaitIdle(getDevice()) != VK_SUCCESS)
+                    throw std::runtime_error("could not wait for text rendering to finish");
+                text_renderer->clearQueue();
+                text_renderer->clearCache();
+            }
+            console->setFont(console_font_path, size);
+            console_font_size = size;
+        }
+
       private:
         void event(SDL_Event &input) override {
             const auto window_id = SDL_GetWindowID(getSDLWindow());
+            const bool console_was_visible = console && console->isVisible();
+            if (console_evaluation && console_was_visible && input.type == SDL_EVENT_KEY_DOWN &&
+                input.key.windowID == window_id && (input.key.mod & SDL_KMOD_CTRL)) {
+                if (input.key.key == SDLK_C) {
+                    console_evaluation->cancelled = true;
+                    return;
+                }
+                if (input.key.key == SDLK_D) {
+                    console_evaluation->eof = true;
+                    return;
+                }
+            }
+            if (console && SDL_GetWindowFromEvent(&input) == getSDLWindow())
+                console->handleEvent(input);
             if (input.type == SDL_EVENT_KEY_DOWN && input.key.windowID == window_id)
                 last_key = static_cast<int>(input.key.key);
             if (input.type == SDL_EVENT_MOUSE_BUTTON_DOWN && input.button.windowID == window_id)
@@ -300,14 +352,18 @@ namespace {
                 controller.connectEvent(input);
             const bool close_requested = input.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && input.window.windowID == window_id;
             const bool escape_pressed = input.type == SDL_EVENT_KEY_DOWN && input.key.windowID == window_id && input.key.key == SDLK_ESCAPE;
-            if (input.type == SDL_EVENT_QUIT || close_requested || escape_pressed) {
+            if (input.type == SDL_EVENT_QUIT || close_requested || (escape_pressed && !console_was_visible)) {
                 running = false;
                 exit();
             }
         }
 
         // MXVK processes events and resizes before proc(), and renders once after it.
-        void proc() override { exit(); }
+        void proc() override {
+            if (console && running)
+                console->draw();
+            exit();
+        }
 
         void render() override {
             if (running)
@@ -500,6 +556,64 @@ LS_MXVK_EXPORT int mxvk_open_headless(int width, int height) { return open_windo
 LS_MXVK_EXPORT void mxvk_close(void) { active_window.reset(); }
 
 LS_MXVK_EXPORT int mxvk_running(void) { return active_window && active_window->running; }
+
+LS_MXVK_EXPORT int mxvk_console_attach(const char *font, int size, const char *prompt) {
+    return with_window([&](ModuleWindow &window) {
+        if (window.headless() || window.console || size <= 0)
+            return 0;
+        auto console = std::make_unique<mxvk::VK_Console>();
+        std::string font_path = required_string(font);
+        console->attach(window, font_path, size);
+        console->setSpriteYOriginTopLeft(true);
+        console->setFullscreenPanel(true, 10);
+        std::string prompt_text = required_string(prompt);
+        console->setPrompt(prompt_text);
+        console->setCommandCallback([&window](auto &, const auto &, auto &) {
+            window.console_commands.push_back(window.console->inputBuffer());
+            return true;
+        });
+        window.console_font_path = std::move(font_path);
+        window.console_prompt = std::move(prompt_text);
+        window.console_font_size = size;
+        window.console_start = SDL_GetTicks();
+        window.console = std::move(console);
+        return 1;
+    });
+}
+
+LS_MXVK_EXPORT int mxvk_console_set_font_size(int size) {
+    return with_window([&](ModuleWindow &window) {
+        if (!window.console || size <= 0)
+            return 0;
+        window.resize_console_font(size);
+        return 1;
+    });
+}
+
+LS_MXVK_EXPORT int mxvk_console_visible(void) {
+    return active_window && active_window->console && active_window->console->isVisible();
+}
+
+LS_MXVK_EXPORT int mxvk_console_print(const char *text) {
+    return with_window([&](ModuleWindow &window) {
+        if (!window.console)
+            return 0;
+        window.console->printLine(required_string(text));
+        return 1;
+    });
+}
+
+LS_MXVK_EXPORT int mxvk_console_read(void) {
+    if (!active_window || active_window->console_commands.empty())
+        return -1;
+    auto &window = *active_window;
+    const auto &command = window.console_commands.front();
+    if (window.console_offset < command.size())
+        return static_cast<unsigned char>(command[window.console_offset++]);
+    window.console_commands.pop_front();
+    window.console_offset = 0;
+    return 0;
+}
 
 LS_MXVK_EXPORT int mxvk_clear_color(int red, int green, int blue, int alpha) {
     if (!mxvk_running()) {
@@ -1240,4 +1354,124 @@ LS_MXVK_EXPORT int mxvk_audio_stop_music(void) {
 #else
     return 0;
 #endif
+}
+
+namespace {
+    int begin_console_evaluation(int background) noexcept {
+        return with_window([&](ModuleWindow &window) {
+            if (!window.console || window.console_evaluation)
+                return 0;
+            window.console->setPrompt("stdin> ");
+            window.console_evaluation.emplace();
+            window.console_evaluation->background = background;
+            window.console->setLineInputCallback([&window](const std::string &line) {
+                auto &evaluation = *window.console_evaluation;
+                auto &input = evaluation.input;
+                if (evaluation.eof || evaluation.cancelled)
+                    return;
+                constexpr size_t input_limit = 64 * 1024;
+                if (line.size() >= input_limit - input.size()) {
+                    window.console->printLine("Console input buffer is full.");
+                    return;
+                }
+                input.insert(input.end(), line.begin(), line.end());
+                input.push_back('\n');
+            });
+            return 1;
+        });
+    }
+
+    int poll_console_evaluation() noexcept {
+        if (!active_window || !active_window->running || !active_window->console_evaluation)
+            return 0;
+        auto &window = *active_window;
+        auto &evaluation = *window.console_evaluation;
+        if (evaluation.cancelled)
+            return 0;
+        const auto now = SDL_GetTicks();
+        if (now < evaluation.next_frame)
+            return 1;
+        evaluation.next_frame = now + 16;
+        const auto extent = window.getRenderExtent();
+        if (extent.width && extent.height && evaluation.background > 0) {
+            const float elapsed = static_cast<float>(now - window.console_start) / 1000.0f;
+            mxvk_sprite_params(evaluation.background, elapsed, 0.0f, 0.0f, 0.0f);
+            mxvk_sprite_draw(evaluation.background, 0, 0, static_cast<int>(extent.width), static_cast<int>(extent.height));
+        }
+        return mxvk_present() > 0 && !evaluation.cancelled;
+    }
+
+    void flush_console_output() noexcept {
+        checked([] {
+            if (active_window && active_window->console_evaluation) {
+                auto &window = *active_window;
+                auto &output = window.console_evaluation->output;
+                if (!output.empty()) {
+                    window.console->printLine(output);
+                    output.clear();
+                }
+            }
+            return 0;
+        });
+    }
+
+    int read_console_input() noexcept {
+        flush_console_output();
+        while (poll_console_evaluation()) {
+            auto &evaluation = *active_window->console_evaluation;
+            if (!evaluation.input.empty()) {
+                const int byte = evaluation.input.front();
+                evaluation.input.pop_front();
+                return byte;
+            }
+            if (evaluation.eof)
+                return -1;
+            SDL_Delay(8);
+        }
+        return -2;
+    }
+
+    void write_console_output(const char *data, size_t length) noexcept {
+        checked([&] {
+            if (!active_window || !active_window->console_evaluation || length == 0)
+                return 0;
+            auto &window = *active_window;
+            auto &output = window.console_evaluation->output;
+            constexpr size_t line_limit = 4096;
+            for (char byte : std::string_view(data, length)) {
+                if (byte == '\n') {
+                    window.console->printLine(output);
+                    output.clear();
+                } else {
+                    output += byte;
+                    if (output.size() == line_limit) {
+                        window.console->printLine(output);
+                        output.clear();
+                    }
+                }
+            }
+            return 0;
+        });
+    }
+
+    void finish_console_evaluation() noexcept {
+        flush_console_output();
+        checked([] {
+            if (active_window && active_window->console_evaluation) {
+                auto &window = *active_window;
+                window.console->setLineInputCallback({});
+                window.console_evaluation.reset();
+                window.console->setPrompt(window.console_prompt);
+            }
+            return 0;
+        });
+    }
+}
+
+LS_MXVK_EXPORT const mx::InteractiveConsole *mxvk_interpreter_console() {
+    static constexpr mx::InteractiveConsole console{
+        begin_console_evaluation, poll_console_evaluation, read_console_input,
+        write_console_output, flush_console_output, finish_console_evaluation,
+    };
+    return &console;
 }

@@ -206,10 +206,10 @@ namespace mx {
         return base + (declarator.empty() ? "" : " " + declarator);
     }
     std::string Type::to_string() const { return spelling.empty() ? render("") : spelling; }
-    std::string Type::declaration(const std::string &name) const { return render(name); }
-    std::string Type::declarator(const std::string &name, const TypePtr &base) const {
+    std::string Type::declaration(const std::string &identifier) const { return render(identifier); }
+    std::string Type::declarator(const std::string &identifier, const TypePtr &base) const {
         require_type(base);
-        return render(name, base.get());
+        return render(identifier, base.get());
     }
 
     TypePtr Type::from_name(const std::string &spelling) {

@@ -19,6 +19,10 @@
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include <pcre2.h>
 
+#ifdef _MSC_VER
+#include <share.h>
+#endif
+
 #ifdef _WIN32
 #define CSTD_API extern "C" __declspec(dllexport)
 #else
@@ -124,6 +128,7 @@ namespace {
 // The import loader implements these operations on the interpreter heap.
 CSTD_API void cstd_interpreter_memory(void) {}
 CSTD_API void cstd_interpreter_standard_streams(void) {}
+CSTD_API void cstd_interpreter_eval(void) {}
 
 CSTD_API int cstd_interpreter_stream(Handle handle, void *context, mx::CstdStreamOperation operation) {
     return with_file(handle, [&](std::FILE *file) {
@@ -314,7 +319,11 @@ CSTD_API Handle cstd_fopen(const char *path, const char *mode) {
     // Allocate handle storage before fopen so failure cannot truncate the path.
     try {
         auto entry = files.try_emplace(next_handle).first;
+#ifdef _MSC_VER
+        entry->second.reset(_fsopen(path, mode, _SH_DENYNO));
+#else
         entry->second.reset(std::fopen(path, mode));
+#endif
         if (entry->second)
             return next_handle++;
         files.erase(entry);

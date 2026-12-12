@@ -41,9 +41,11 @@ namespace mx {
                                     if (number < 0) {
                                         if constexpr (std::is_unsigned_v<T>)
                                             throw std::runtime_error("native numeric conversion out of range");
-                                        else if (number < std::numeric_limits<T>::lowest())
-                                            throw std::runtime_error("native numeric conversion out of range");
-                                        return static_cast<T>(number);
+                                        else {
+                                            if (number < std::numeric_limits<T>::lowest())
+                                                throw std::runtime_error("native numeric conversion out of range");
+                                            return static_cast<T>(number);
+                                        }
                                     }
                                 }
                                 if (static_cast<uint64_t>(number) > static_cast<uint64_t>(std::numeric_limits<T>::max()))

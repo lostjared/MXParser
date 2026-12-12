@@ -213,11 +213,11 @@ namespace mx {
         throw ParserEOF();
     }
 
-    Token &Parser::at(size_t index) {
-        if (index < tokens.size()) {
-            return tokens[index];
+    Token &Parser::at(size_t token_index) {
+        if (token_index < tokens.size()) {
+            return tokens[token_index];
         }
-        throw ParserException(std::format("Index: {}  out of bounds for token loop up", index));
+        throw ParserException(std::format("Index: {}  out of bounds for token loop up", token_index));
     }
 
     Token &Parser::top() {

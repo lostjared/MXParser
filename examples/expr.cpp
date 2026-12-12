@@ -464,7 +464,7 @@ int main(int argc, char **argv) {
     } catch (const std::runtime_error &e) {
         std::cerr << "Execution error: " << e.what() << '\n';
         return EXIT_FAILURE;
-    } catch (mx::ParserEOF &e) {
+    } catch (const mx::ParserEOF &) {
         std::cerr << "Exception: Unexpected EOF.\n";
         return EXIT_FAILURE;
     }

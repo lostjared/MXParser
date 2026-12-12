@@ -1,5 +1,10 @@
 cmake_minimum_required(VERSION 3.20)
 project(MXParser VERSION 0.1.0 LANGUAGES CXX)
+
+if(WIN32 AND CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
+    set(CMAKE_INSTALL_PREFIX "C:/acmx/lsc" CACHE PATH "Install path prefix" FORCE)
+endif()
+
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -16,7 +21,7 @@ endfunction()
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
-find_package(MXLex REQUIRED)
+find_package(MXLex REQUIRED HINTS "${CMAKE_INSTALL_PREFIX}")
 option(WITH_NATIVE_MODULES "Enable shared-library imports using libffi" ON)
 option(WITH_SDL3_DEMO "Build the optional SDL3 graphics module" OFF)
 option(WITH_MXVK_DEMO "Build the optional MXVK graphics module" OFF)
@@ -145,6 +150,12 @@ if(WITH_MXVK_DEMO)
         COMMAND $<TARGET_FILE:ls-c> --module cstd,mxvk --instructions 0
             --print-result "${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/image-demo.c"
         DEPENDS ls-c ls-mxvk-image-assets
+        WORKING_DIRECTORY "$<TARGET_FILE_DIR:ls-mxvk>"
+        USES_TERMINAL VERBATIM)
+    add_custom_target(run-mxvk-console
+        COMMAND $<TARGET_FILE:ls-c> --module cstd,mxvk --instructions 0
+            --print-result "${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/console-demo.c"
+        DEPENDS ls-c ls-mxvk-console-assets
         WORKING_DIRECTORY "$<TARGET_FILE_DIR:ls-mxvk>"
         USES_TERMINAL VERBATIM)
     add_custom_target(run-mxvk-darkside

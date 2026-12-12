@@ -73,7 +73,7 @@ namespace mx {
         }
         CstdOperation cstd_operation(const std::string &name, const TypePtr &signature, bool has_ellipsis) {
             using O = CstdOperation;
-            if (!name.starts_with("cstd_"))
+            if (!name.starts_with("cstd_") && name != "mxvk_console_eval")
                 return O::None;
             const auto size = Type::scalar_type(S::UnsignedLong);
             const auto void_type = Type::scalar_type(S::Void);
@@ -97,6 +97,30 @@ namespace mx {
             const auto character = Type::scalar_type(S::Char);
             const auto buffer = Type::pointer(character);
             const auto text = Type::pointer(Type::qualified(character, {.is_const = true}));
+            if (name == "mxvk_console_eval")
+                return matches(O::ConsoleEval, number, {text, number});
+            if (name == "cstd_eval")
+                return matches(O::Eval, buffer, {text});
+            if (name == "cstd_getchar")
+                return matches(O::GetChar, number, {});
+            if (name == "cstd_fgetc")
+                return matches(O::GetFileChar, number, {handle});
+            if (name == "cstd_feof")
+                return matches(O::FileEof, number, {handle});
+            if (name == "cstd_ferror")
+                return matches(O::FileError, number, {handle});
+            if (name == "cstd_fputc")
+                return matches(O::PutFileChar, number, {number, handle});
+            if (name == "cstd_fputs")
+                return matches(O::PutFileString, number, {text, handle});
+            if (name == "cstd_flush_stdout")
+                return matches(O::FlushOutput, number, {});
+            if (name == "cstd_fflush")
+                return matches(O::FlushFile, number, {handle});
+            if (name == "cstd_putchar")
+                return matches(O::PutChar, number, {number});
+            if (name == "cstd_puts")
+                return matches(O::PutString, number, {text});
             if (name == "cstd_readfile")
                 return matches(O::ReadFile, buffer, {text});
             if (name == "cstd_writefile")
@@ -435,8 +459,8 @@ namespace mx {
             const std::pair<const char *, unsigned long long> handles[] = {
                 {"stdin", cstd_stdin_handle}, {"stdout", cstd_stdout_handle}, {"stderr", cstd_stderr_handle},
             };
-            for (const auto &[stream, handle] : handles)
-                imports.declarations += std::string("const unsigned long long ") + stream + " = " + std::to_string(handle) + "ULL;\n";
+            for (const auto &[stream_name, handle] : handles)
+                imports.declarations += std::string("const unsigned long long ") + stream_name + " = " + std::to_string(handle) + "ULL;\n";
         }
         for (size_t i = 0; i < declarations.size(); ++i) {
             if (declarations[i] == DeclarationKind::Typedef)
@@ -446,23 +470,34 @@ namespace mx {
             auto signature = analyzer.symbols().lookup(name)->type;
             const bool variadic = declarations[i] == DeclarationKind::VariadicFunction;
             const auto operation = cstd_operation(name, signature, variadic);
-            if (operation != CstdOperation::None) {
+            if (operation == CstdOperation::ConsoleEval) {
+                auto entry = reinterpret_cast<const InteractiveConsole *(*)()>(module->symbol("mxvk_interpreter_console"));
+                const auto *console = entry();
+                if (!console || !console->begin || !console->poll || !console->read || !console->write || !console->flush || !console->end)
+                    throw std::runtime_error("module does not provide an interactive console: " + name);
+                imports.functions.push_back({name, signature, {}, operation, {}, {}, {module, console}});
+                continue;
+            }
+            if (operation != CstdOperation::None && !plain_output(operation) && !interactive_stdio(operation)) {
                 const bool block = operation == CstdOperation::ReadBlock || operation == CstdOperation::WriteBlock;
-                const bool file = operation == CstdOperation::PrintFile || operation == CstdOperation::ScanFile ||
+                const bool uses_stream = operation == CstdOperation::PrintFile || operation == CstdOperation::ScanFile ||
                                   operation == CstdOperation::ReadLine || block;
                 const bool path = operation == CstdOperation::ReadFile || operation == CstdOperation::WriteFile;
                 if (block && !standard_streams)
                     throw std::runtime_error("module does not support cstd block I/O: " + name);
-                if (!file && !path)
+                if (operation == CstdOperation::Eval)
+                    module->symbol("cstd_interpreter_eval");
+                else if (!uses_stream && !path)
                     module->symbol(operation >= CstdOperation::Print ? "cstd_interpreter_stream" : "cstd_interpreter_memory");
-                imports.functions.push_back({name, signature, {}, operation, file ? bind_stream_access(module) : CstdFileAccess{},
-                                             path ? bind_path_access(module) : CstdPathAccess{}});
+                imports.functions.push_back({name, signature, {}, operation, uses_stream ? bind_stream_access(module) : CstdFileAccess{},
+                                             path ? bind_path_access(module) : CstdPathAccess{}, {}});
                 continue;
             }
             if (variadic)
                 throw std::runtime_error("unsupported variadic module import: " + name);
             auto bound = std::make_shared<Function>(module, signature, name);
-            imports.functions.push_back({name, signature, [bound](const auto &arguments) { return bound->call(arguments); }, CstdOperation::None, {}, {}});
+            imports.functions.push_back({name, signature, [bound](const auto &arguments) { return bound->call(arguments); },
+                                         standard_streams ? operation : CstdOperation::None, {}, {}, {}});
         }
         return imports;
     }

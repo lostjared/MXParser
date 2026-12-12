@@ -21,7 +21,7 @@ namespace mx {
         }
         long double number(const NumericValue &value) {
             if (integral(value))
-                return std::get<std::int64_t>(value);
+                return static_cast<long double>(std::get<std::int64_t>(value));
             if (auto *floating = std::get_if<double>(&value))
                 return *floating;
             throw std::runtime_error("A void value cannot be used as a number");

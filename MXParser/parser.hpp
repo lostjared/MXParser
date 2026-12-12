@@ -45,7 +45,7 @@ namespace mx {
         void output_html(std::ostream &out, const std::string &html, std::vector<std::string> &state);
         bool advance();
         Token &peek(size_t offset);
-        Token &at(size_t index);
+        Token &at(size_t token_index);
         Token &next();
         Token &top();
 

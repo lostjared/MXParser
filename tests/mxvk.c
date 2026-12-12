@@ -3,6 +3,9 @@ int main(int argc, char **argv) {
         return 1;
     if (!mxvk_open_headless(80, 60))
         return 77;
+    if (mxvk_console_attach(argv[1], 14, "test> ") || mxvk_console_visible() ||
+        mxvk_console_print("test") || mxvk_console_read() != -1)
+        return 13;
     if (!mxvk_headless() || mxvk_pixel(0, 0) != -1 || !mxvk_clear_color(0, 0, 255, 255))
         return 2;
     int sprite = mxvk_sprite_create(2, 2, "", "");

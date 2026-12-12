@@ -275,6 +275,29 @@ to distinguish all byte values from the `-1` sentinel.
 | `cstd_puts(text)` | Writes a string followed by a newline. Returns a nonnegative value on success or `-1` on error. | `cstd_puts("Report complete");` |
 | `cstd_flush_stdout()` | Flushes buffered standard output. Returns `0` on success or `-1` on error. | Call `cstd_flush_stdout()` after a prompt before waiting for input. |
 
+### Evaluate ls-C source
+
+`char *cstd_eval(const char *source)` executes source in the current interpreter.
+It can read or change program globals and call existing functions, including
+functions from loaded modules. New file-scope declarations and function
+definitions are available to later submissions. The evaluated source shares
+the caller's instruction budget and uses its own local scope.
+
+The returned string contains output from `printf`, `lsprintf`, `cstd_printf`,
+`cstd_puts`, `cstd_putchar`, and `cstd_fprintf` to `stdout` or `stderr`.
+An expression entered without a trailing semicolon also displays its value.
+Diagnostics begin with `Error: `. Successful submissions with no displayable
+output return an empty string. A transcript that exceeds the output or object
+size limit, or cannot be allocated, returns `0`. Release the result with
+`cstd_free`.
+
+```c
+char *reply = cstd_eval("cstd_sqrt(81.0)");
+if (reply)
+    cstd_puts(reply);
+cstd_free(reply);
+```
+
 ## Files
 
 Store a file handle in an `unsigned long long`. A failed open returns zero.

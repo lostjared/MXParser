@@ -52,7 +52,7 @@ namespace mx {
         std::string sym_variable_name;
         std::string sym_variable_value;
         float sym_float_value = 0.0;
-        int sym_int_value = 0.0;
+        int sym_int_value = 0;
         SYMBOL_TYPE sym_type = SYMBOL_TYPE::SYMBOL_NOT_FOUND;
         int depth = 0;
     };

@@ -3,6 +3,12 @@ __import__ int mxvk_open_window(const char *title, int width, int height, int fu
 __import__ int mxvk_open_headless(int width, int height);
 __import__ void mxvk_close(void);
 __import__ int mxvk_running(void);
+__import__ int mxvk_console_attach(const char *font, int size, const char *prompt);
+__import__ int mxvk_console_set_font_size(int size);
+__import__ int mxvk_console_visible(void);
+__import__ int mxvk_console_print(const char *text);
+__import__ int mxvk_console_read(void);
+__import__ int mxvk_console_eval(const char *source, int background);
 __import__ int mxvk_clear_color(int red, int green, int blue, int alpha);
 __import__ int mxvk_present(void);
 __import__ int mxvk_headless(void);
