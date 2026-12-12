@@ -150,6 +150,7 @@ namespace {
     struct Model {
         mxvk::VKAbstractModel model;
         mxvk::UniformBufferObject transform;
+        bool normalize = false;
         bool queued = false;
     };
 
@@ -223,6 +224,7 @@ namespace {
         bool running = true;
         int last_key = 0;
         int last_button = 0;
+        float mouse_wheel_y = 0.0f;
         mxvk::VK_Controller controller;
         std::map<int, mxvk::VK_Sprite *> sprites2d;
         std::unique_ptr<VideoShaders> video_shaders;
@@ -290,6 +292,10 @@ namespace {
                 last_key = static_cast<int>(input.key.key);
             if (input.type == SDL_EVENT_MOUSE_BUTTON_DOWN && input.button.windowID == window_id)
                 last_button = input.button.button;
+            if (input.type == SDL_EVENT_MOUSE_WHEEL && input.wheel.windowID == window_id) {
+                const float y = input.wheel.y != 0.0f ? input.wheel.y : static_cast<float>(input.wheel.integer_y);
+                mouse_wheel_y += input.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -y : y;
+            }
             if (input.type == SDL_EVENT_GAMEPAD_REMOVED)
                 controller.connectEvent(input);
             const bool close_requested = input.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && input.window.windowID == window_id;
@@ -579,6 +585,18 @@ LS_MXVK_EXPORT int mxvk_key_down(int key) {
 
 LS_MXVK_EXPORT int mxvk_mouse_button(void) {
     return with_window([](ModuleWindow &window) { return std::exchange(window.last_button, 0); });
+}
+
+LS_MXVK_EXPORT int mxvk_mouse_button_down(int button) {
+    return with_window([&](ModuleWindow &window) {
+        if (button < 1 || button > 5 || !window.getSDLWindow() || SDL_GetMouseFocus() != window.getSDLWindow())
+            return 0;
+        return (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_MASK(button)) ? 1 : 0;
+    });
+}
+
+LS_MXVK_EXPORT float mxvk_mouse_wheel_y(void) {
+    return with_window([](ModuleWindow &window) { return std::exchange(window.mouse_wheel_y, 0.0f); }, 0.0f);
 }
 
 LS_MXVK_EXPORT float mxvk_mouse_x(void) {
@@ -951,15 +969,18 @@ LS_MXVK_EXPORT int mxvk_sprite3d_destroy(int sprite) {
     });
 }
 
-LS_MXVK_EXPORT int mxvk_model_load(const char *path, const char *vertex_shader, const char *fragment_shader, const char *texture_manifest, const char *texture_base) {
+LS_MXVK_EXPORT int mxvk_model_load_ex(const char *path, const char *vertex_shader, const char *fragment_shader,
+                                    const char *texture_manifest, const char *texture_base, int alpha_blending, int normalize) {
     return with_window([&](ModuleWindow &window) {
         required_string(path);
         required_string(vertex_shader);
         required_string(fragment_shader);
         const int id = new_handle();
         auto entry = window.models.try_emplace(id).first;
+        entry->second.normalize = normalize != 0;
         auto &model = entry->second.model;
         try {
+            model.setAlphaBlending(alpha_blending != 0);
             model.load(&window, path, optional_string(texture_manifest), optional_string(texture_base));
             model.setShaders(&window, vertex_shader, fragment_shader);
         } catch (...) {
@@ -972,6 +993,20 @@ LS_MXVK_EXPORT int mxvk_model_load(const char *path, const char *vertex_shader, 
     });
 }
 
+LS_MXVK_EXPORT int mxvk_model_load(const char *path, const char *vertex_shader, const char *fragment_shader, const char *texture_manifest, const char *texture_base) {
+    return mxvk_model_load_ex(path, vertex_shader, fragment_shader, texture_manifest, texture_base, 0, 0);
+}
+
+LS_MXVK_EXPORT int mxvk_model_params(int model, float p1, float p2, float p3, float p4) {
+    return with_window([&](ModuleWindow &window) {
+        const auto entry = window.models.find(model);
+        if (entry == window.models.end())
+            return 0;
+        entry->second.transform.fx = glm::vec4(p1, p2, p3, p4);
+        return 1;
+    });
+}
+
 LS_MXVK_EXPORT int mxvk_model_draw(int model, float x, float y, float z, float rotate_x, float rotate_y, float rotate_z, float scale) {
     return with_window([&](ModuleWindow &window) {
         const auto entry = window.models.find(model);
@@ -981,7 +1016,14 @@ LS_MXVK_EXPORT int mxvk_model_draw(int model, float x, float y, float z, float r
         transform = glm::rotate(transform, rotate_x, glm::vec3(1, 0, 0));
         transform = glm::rotate(transform, rotate_y, glm::vec3(0, 1, 0));
         transform = glm::rotate(transform, rotate_z, glm::vec3(0, 0, 1));
-        entry->second.transform.model = glm::scale(transform, glm::vec3(scale));
+        auto &mesh = entry->second;
+        if (mesh.normalize) {
+            transform = glm::scale(transform, glm::vec3(scale * mesh.model.modelRenderScale()));
+            transform = glm::translate(transform, mesh.model.modelCenterOffset());
+        } else {
+            transform = glm::scale(transform, glm::vec3(scale));
+        }
+        mesh.transform.model = transform;
         entry->second.queued = true;
         return 1;
     });

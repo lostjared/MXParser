@@ -16,6 +16,8 @@ __import__ int mxvk_cursor(int visible);
 __import__ int mxvk_key(void);
 __import__ int mxvk_key_down(int key);
 __import__ int mxvk_mouse_button(void);
+__import__ int mxvk_mouse_button_down(int button);
+__import__ float mxvk_mouse_wheel_y(void);
 __import__ float mxvk_mouse_x(void);
 __import__ float mxvk_mouse_y(void);
 __import__ unsigned long long mxvk_ticks(void);
@@ -59,6 +61,8 @@ __import__ int mxvk_sprite3d_draw(int sprite, float x, float y, float z, float w
 __import__ int mxvk_sprite3d_depth(int sprite, int test, int write);
 __import__ int mxvk_sprite3d_destroy(int sprite);
 __import__ int mxvk_model_load(const char *path, const char *vertex_shader, const char *fragment_shader, const char *texture_manifest, const char *texture_base);
+__import__ int mxvk_model_load_ex(const char *path, const char *vertex_shader, const char *fragment_shader, const char *texture_manifest, const char *texture_base, int alpha_blending, int normalize);
+__import__ int mxvk_model_params(int model, float p1, float p2, float p3, float p4);
 __import__ int mxvk_model_draw(int model, float x, float y, float z, float rotate_x, float rotate_y, float rotate_z, float scale);
 __import__ int mxvk_model_destroy(int model);
 __import__ int mxvk_has_cuda(void);

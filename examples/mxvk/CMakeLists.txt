@@ -54,6 +54,29 @@ add_custom_target(ls-mxvk-image-assets
     VERBATIM)
 add_dependencies(ls-mxvk-image-assets ls-mxvk-assets)
 
+set(mxvk_darkside_source "${MXVK_SOURCE_DIR}/python-examples/darkside")
+set(mxvk_darkside_data "$<TARGET_FILE_DIR:ls-mxvk>/darkside/data")
+set(mxvk_darkside_shaders)
+foreach(name IN ITEMS dark.vert dark.frag beam3d.vert beam3d.frag gradient_mix.frag)
+    set(shader "${mxvk_darkside_source}/shaders/${name}")
+    set(spirv "${CMAKE_CURRENT_BINARY_DIR}/${name}.spv")
+    add_custom_command(OUTPUT "${spirv}"
+        COMMAND "${GLSLC_EXECUTABLE}" "${shader}" -o "${spirv}"
+        DEPENDS "${shader}"
+        VERBATIM)
+    list(APPEND mxvk_darkside_shaders "${spirv}")
+endforeach()
+
+add_custom_target(ls-mxvk-darkside-assets
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${mxvk_darkside_data}"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${mxvk_darkside_source}/data/beam.obj"
+        "${mxvk_darkside_source}/data/pyramid.obj"
+        "${mxvk_darkside_source}/data/font.ttf"
+        ${mxvk_darkside_shaders} "${mxvk_darkside_data}"
+    DEPENDS ${mxvk_darkside_shaders}
+    VERBATIM)
+
 install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/engine/mxvk/shaders/"
     DESTINATION ${CMAKE_INSTALL_BINDIR}/data
     FILES_MATCHING PATTERN "*.spv")

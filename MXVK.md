@@ -45,6 +45,8 @@ In windowed mode, present first to process events, then read input for the next 
 | `mxvk_key()` | Returns and consumes the latest key-down SDL keycode, or `0` when none is pending. | `if (mxvk_key() == 'p') paused = !paused;` |
 | `mxvk_key_down(key)` | Returns `1` while the SDL keycode is held, otherwise `0`. | `if (mxvk_key_down('d')) x += 4;` |
 | `mxvk_mouse_button()` | Returns and consumes the latest mouse button press, or `0` when none is pending. Left is `1`, middle is `2`, and right is `3`. | `if (mxvk_mouse_button() == 1) x = mxvk_mouse_x();` |
+| `mxvk_mouse_button_down(button)` | Returns `1` while the given button (`1` through `5`) is held and the window has mouse focus, otherwise `0`. | `if (mxvk_mouse_button_down(1)) x = mxvk_mouse_x();` |
+| `mxvk_mouse_wheel_y()` | Returns and consumes the accumulated vertical scroll as a `float`. Positive values indicate scrolling up. Returns `0` when there is no pending scroll. | `distance -= mxvk_mouse_wheel_y();` |
 | `mxvk_mouse_x()` | Returns the current window-relative horizontal pointer position as a `float`. Returns `0` without a window. | `float pointer_x = mxvk_mouse_x()` |
 | `mxvk_mouse_y()` | Returns the current window-relative vertical pointer position as a `float`. Returns `0` without a window. | `float pointer_y = mxvk_mouse_y()` |
 | `mxvk_ticks()` | Returns SDL's monotonic elapsed milliseconds as `unsigned long long`. | `float seconds = (mxvk_ticks() - start) / 1000.0f` |
@@ -106,6 +108,8 @@ Set a camera before submitting 3D draws. The bundled billboard shader uses radia
 | `mxvk_sprite3d_depth(sprite, test, write)` | Toggles depth testing and depth writes independently for the billboard. | `mxvk_sprite3d_depth(billboard, 1, 0)` |
 | `mxvk_sprite3d_destroy(sprite)` | Releases the billboard and invalidates its handle. | `mxvk_sprite3d_destroy(billboard)` |
 | `mxvk_model_load(path, vertex_shader, fragment_shader, texture_manifest, texture_base)` | Loads an MXVK-compatible mesh such as OBJ or MXMOD. Both model-compatible SPIR-V shader paths are required. Use empty strings for the optional texture manifest and texture base directory. | `int model = mxvk_model_load("ship.obj", "viewer.vert.spv", "viewer.frag.spv", "", "")` |
+| `mxvk_model_load_ex(path, vertex_shader, fragment_shader, texture_manifest, texture_base, alpha_blending, normalize)` | Loads a model with optional alpha blending and normalization. Blended models depth-test with depth writes disabled. Models render in load order. Normalization centers the mesh and fits its largest dimension to 2.5 units before the draw transform. | `int prism = mxvk_model_load_ex("pyramid.obj", "dark.vert.spv", "dark.frag.spv", "", "", 1, 1)` |
+| `mxvk_model_params(model, p1, p2, p3, p4)` | Sets the four persistent values in the model shader's uniform vector `fx`. The next present uses the latest values. | `mxvk_model_params(prism, elapsed, 0.0f, 0.0f, 0.42f)` |
 | `mxvk_model_draw(model, x, y, z, rotate_x, rotate_y, rotate_z, scale)` | Queues a model at a world-space position with rotation about each axis and positive uniform scale. The last transform submitted for that model before a present is the one rendered. | `mxvk_model_draw(model, 0, 0, 0, 0.0f, 0.5f, 0.0f, 1.0f)` |
 | `mxvk_model_destroy(model)` | Releases the model and invalidates its handle. | `mxvk_model_destroy(model)` |
 

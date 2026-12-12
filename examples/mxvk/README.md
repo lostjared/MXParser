@@ -41,6 +41,31 @@ The demo looks for `data/image.png` in the working directory and then next to
 `image-demo.c`. Both SPIR-V files must be in the same `data` directory as the
 image.
 
+## Darkside prism
+
+Run the [ls-C port](darkside.c) of MXVK's Python Darkside example with:
+
+```sh
+cmake --build build/mxvk-demo --target run-mxvk-darkside
+```
+
+The target compiles the original Darkside shaders from the MXVK checkout and
+stages them with the meshes and font in `darkside/data` beside ls-c. The example
+draws a spinning translucent prism, its split rainbow beam, and a shifting
+gradient applied as a post-processing pass.
+
+Drag with the left mouse button to orbit, scroll to zoom, and press Escape to
+quit. To pass options, build `ls-c`, `cstd`, and `ls-mxvk-darkside-assets`, then
+run from the directory containing the executable:
+
+```sh
+./ls-c -m cstd,mxvk --instructions 0 -r /path/to/MXParser/examples/mxvk/darkside.c -- -r 1280x720 --enable-vsync
+```
+
+Use `-p` or `--path` to select an asset root containing the `data` directory,
+`-i` or `--input` (or a positional path) to load a different OBJ or MXMOD,
+and `-f` or `--fullscreen` to start fullscreen.
+
 CUDA interop defaults to `-DWITH_CUDA=AUTO` and uses the CUDA toolkit and
 OpenCV when both are found. Use `-DCV=ON` for OpenCV camera and video input.
 Audio and recording default to `-DWITH_MIXER=AUTO` and
