@@ -57,6 +57,11 @@ submit a script, including one that starts with a command name. For example,
 enter `int count = 0;` and then `++count`, or change the window title with
 `mxvk_window_title("Scripted title");`.
 
+Left-click and drag across console output or the current prompt to highlight
+text. Right-click to copy the selection to the clipboard and clear the highlight.
+Press Ctrl+V or Shift+Insert to paste at the cursor. The console keeps pasted
+line breaks in the input and waits for Enter before submitting.
+
 Like the terminal REPL, the console shows a `...` prompt when a brace,
 parenthesis, bracket, or block comment is still open. Once the code is complete,
 submit a blank line to run it. Press Ctrl+C or enter `:cancel` to discard

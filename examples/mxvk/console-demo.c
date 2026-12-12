@@ -53,6 +53,8 @@ int console_demo_command(char *line, char *pending, unsigned long capacity, int 
         mxvk_console_print("Enter ls-C code directly or use eval <source>.");
         mxvk_console_print("At the ... prompt, submit a blank line after the code is complete. Use :cancel or Ctrl+C to discard it.");
         mxvk_console_print("Enter submits input. Ctrl+C interrupts a running script. Ctrl+D sends EOF.");
+        mxvk_console_print("Left-click and drag to select text. Right-click to copy the selection.");
+        mxvk_console_print("Ctrl+V or Shift+Insert pastes clipboard text at the cursor.");
     } else if (length == 4 && cstd_strncmp(command, "echo", length) == 0) {
         mxvk_console_print(arguments);
     } else if (length == 5 && cstd_strncmp(command, "about", length) == 0) {
