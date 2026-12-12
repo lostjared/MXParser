@@ -29,14 +29,16 @@ int main(int argc, char **argv) {
         }
     }
 
-    int custom_shaders =
-        image_demo_find_asset(vertex, sizeof(vertex), source, directory_length, "image.vert.spv") &&
-        image_demo_find_asset(fragment, sizeof(fragment), source, directory_length, "image.frag.spv");
+    if (!image_demo_find_asset(vertex, sizeof(vertex), source, directory_length, "image.vert.spv") ||
+        !image_demo_find_asset(fragment, sizeof(fragment), source, directory_length, "image.frag.spv")) {
+        cstd_puts("Missing image.vert.spv or image.frag.spv beside image.png. Compile the image shaders as shown in examples/mxvk/README.md.");
+        return 2;
+    }
 
     if (!mxvk_open("MXVK image shader", 1920, 1080))
         return 1;
 
-    int sprite = mxvk_sprite_load(image, custom_shaders ? vertex : "", custom_shaders ? fragment : "");
+    int sprite = mxvk_sprite_load(image, vertex, fragment);
     if (!sprite || !mxvk_clear_color(0, 0, 0, 255)) {
         mxvk_close();
         return 2;

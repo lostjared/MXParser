@@ -1,2 +1,4 @@
 *.kdev4
+/examples/mxvk/data/image.vert.spv
+/examples/mxvk/data/image.frag.spv
 

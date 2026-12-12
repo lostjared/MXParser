@@ -25,18 +25,21 @@ fits the PNG inside the window and samples it in the fragment shader.
 started. The demo updates it with `mxvk_ticks()` and `mxvk_sprite_params()`
 before each draw. Press Escape or click the window's close button to exit.
 
-To run the example directly from the repository root:
+To run the example directly from the repository root, compile both shaders
+before launching it. Rerun the corresponding `glslc` command after editing a
+shader, then restart the demo to see the change.
 
 ```sh
+glslc examples/mxvk/shaders/image.vert -o examples/mxvk/data/image.vert.spv
+glslc examples/mxvk/shaders/image.frag -o examples/mxvk/data/image.frag.spv
 ls-c -m cstd,mxvk --instructions 0 -r examples/mxvk/image-demo.c
 ```
 
 `--instructions 0` lets the demo render indefinitely by disabling the interpreter's instruction limit.
 
 The demo looks for `data/image.png` in the working directory and then next to
-`image-demo.c`. It uses the custom shaders when both SPIR-V files are in the
-same `data` directory as the image, and uses MXVK's built-in sprite shaders
-otherwise.
+`image-demo.c`. Both SPIR-V files must be in the same `data` directory as the
+image.
 
 CUDA interop defaults to `-DWITH_CUDA=AUTO` and uses the CUDA toolkit and
 OpenCV when both are found. Use `-DCV=ON` for OpenCV camera and video input.
