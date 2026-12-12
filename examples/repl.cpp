@@ -1,4 +1,5 @@
 #include "repl.hpp"
+#include "repl_input.hpp"
 #include "MXParser/interpreter.hpp"
 #include "../source/native_path.hpp"
 #include <cerrno>
@@ -188,55 +189,6 @@ namespace mx {
             SignalHandler previous_handler = SIG_DFL;
         };
 #endif
-        bool needs_more(const std::string &source) {
-            std::vector<char> brackets;
-            char quote = 0;
-            bool escaped = false, block_comment = false, line_comment = false;
-            for (size_t i = 0; i < source.size(); ++i) {
-                char current = source[i];
-                char next = i + 1 < source.size() ? source[i + 1] : '\0';
-                if (line_comment) {
-                    if (current == '\n')
-                        line_comment = false;
-                    continue;
-                }
-                if (block_comment) {
-                    if (current == '*' && next == '/') {
-                        block_comment = false;
-                        ++i;
-                    }
-                    continue;
-                }
-                if (quote) {
-                    if (current == '\n')
-                        return false;
-                    if (escaped)
-                        escaped = false;
-                    else if (current == '\\')
-                        escaped = true;
-                    else if (current == quote)
-                        quote = 0;
-                    continue;
-                }
-                if (current == '/' && next == '/') {
-                    line_comment = true;
-                    ++i;
-                } else if (current == '/' && next == '*') {
-                    block_comment = true;
-                    ++i;
-                } else if (current == '\'' || current == '"')
-                    quote = current;
-                else if (current == '(' || current == '[' || current == '{')
-                    brackets.push_back(current);
-                else if (current == ')' || current == ']' || current == '}') {
-                    char expected = current == ')' ? '(' : current == ']' ? '[' : '{';
-                    if (brackets.empty() || brackets.back() != expected)
-                        return false;
-                    brackets.pop_back();
-                }
-            }
-            return !brackets.empty() || block_comment;
-        }
         std::string trim(const std::string &text) {
             auto first = text.find_first_not_of(" \t\r\n");
             if (first == std::string::npos)
@@ -316,7 +268,7 @@ namespace mx {
                     continue;
                 bool continuing = !pending.empty();
                 pending += input.text + '\n';
-                if (needs_more(pending) || (continuing && !command.empty()))
+                if (repl_input_needs_more(pending, continuing, command.empty()))
                     continue;
                 try {
                     if (auto result = interpreter->submit(pending))

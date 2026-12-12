@@ -57,6 +57,11 @@ submit a script, including one that starts with a command name. For example,
 enter `int count = 0;` and then `++count`, or change the window title with
 `mxvk_window_title("Scripted title");`.
 
+Like the terminal REPL, the console shows a `...` prompt when a brace,
+parenthesis, bracket, or block comment is still open. Once the code is complete,
+submit a blank line to run it. Press Ctrl+C or enter `:cancel` to discard
+unfinished input.
+
 The translucent console leaves a narrow margin around the window. Scripts can
 read from it with `cstd_scanf`, `cstd_getchar`, `cstd_fscanf(stdin, ...)`, or
 `cstd_fgets(..., stdin)`.

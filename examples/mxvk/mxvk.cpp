@@ -16,6 +16,7 @@
 #endif
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include "../repl_input.hpp"
 #include "../../source/interactive_console.hpp"
 
 #include <algorithm>
@@ -247,6 +248,8 @@ namespace {
         std::optional<ConsoleEvaluation> console_evaluation;
         std::deque<std::string> console_commands;
         size_t console_offset = 0;
+        bool console_continuation = false;
+        bool console_input_cancelled = false;
         std::map<int, mxvk::VK_Sprite *> sprites2d;
         std::unique_ptr<VideoShaders> video_shaders;
         std::map<int, mxvk::VK_Sprite3D *> billboards;
@@ -323,18 +326,39 @@ namespace {
             console_font_size = size;
         }
 
+        void set_console_continuation(bool enabled) {
+            if (enabled == console_continuation)
+                return;
+            if (enabled) {
+                console->setPrompt("... ");
+                console->setLineInputCallback([this](const std::string &line) { console_commands.push_back(line); });
+            } else {
+                console->setLineInputCallback({});
+                console->setPrompt(console_prompt);
+            }
+            console_continuation = enabled;
+        }
+
       private:
         void event(SDL_Event &input) override {
             const auto window_id = SDL_GetWindowID(getSDLWindow());
             const bool console_was_visible = console && console->isVisible();
-            if (console_evaluation && console_was_visible && input.type == SDL_EVENT_KEY_DOWN &&
+            if (console_was_visible && input.type == SDL_EVENT_KEY_DOWN &&
                 input.key.windowID == window_id && (input.key.mod & SDL_KMOD_CTRL)) {
-                if (input.key.key == SDLK_C) {
+                if (input.key.key == SDLK_C && console_evaluation) {
                     console_evaluation->cancelled = true;
                     return;
                 }
-                if (input.key.key == SDLK_D) {
+                if (input.key.key == SDLK_D && console_evaluation) {
                     console_evaluation->eof = true;
+                    return;
+                }
+                if (input.key.key == SDLK_C && console_continuation) {
+                    set_console_continuation(false);
+                    console_commands.clear();
+                    console_offset = 0;
+                    console_input_cancelled = true;
+                    console->printLine("KeyboardInterrupt");
                     return;
                 }
             }
@@ -604,6 +628,8 @@ LS_MXVK_EXPORT int mxvk_console_print(const char *text) {
 }
 
 LS_MXVK_EXPORT int mxvk_console_read(void) {
+    if (active_window && std::exchange(active_window->console_input_cancelled, false))
+        return -2;
     if (!active_window || active_window->console_commands.empty())
         return -1;
     auto &window = *active_window;
@@ -613,6 +639,16 @@ LS_MXVK_EXPORT int mxvk_console_read(void) {
     window.console_commands.pop_front();
     window.console_offset = 0;
     return 0;
+}
+
+LS_MXVK_EXPORT int mxvk_console_wait_for_source(const char *source, int continuing, int blank) {
+    return with_window([&](ModuleWindow &window) {
+        if (!window.console || window.console_evaluation || !source)
+            return -1;
+        const bool waiting = mx::repl_input_needs_more(source, continuing != 0, blank != 0);
+        window.set_console_continuation(waiting);
+        return waiting ? 1 : 0;
+    }, -1);
 }
 
 LS_MXVK_EXPORT int mxvk_clear_color(int red, int green, int blue, int alpha) {

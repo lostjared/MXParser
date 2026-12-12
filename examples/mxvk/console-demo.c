@@ -8,7 +8,39 @@ int console_demo_font_size(const char *text) {
     return size >= 1 && size <= 128 ? (int)size : 0;
 }
 
-int console_demo_command(char *line, int background) {
+void console_demo_submit(const char *line, char *source, unsigned long capacity, int background) {
+    const char *text = line + cstd_strspn(line, " \t\r\n");
+    int continuing = source[0] != '\0';
+    if (continuing && cstd_strncmp(text, ":cancel", 7) == 0 &&
+        !text[7 + cstd_strspn(text + 7, " \t\r\n")]) {
+        source[0] = '\0';
+        mxvk_console_wait_for_source(source, 0, 1);
+        return;
+    }
+
+    unsigned long used = (unsigned long)cstd_strlen(source);
+    int written = cstd_snprintf(source + used, capacity - used, "%s\n", line);
+    if (written < 0 || (unsigned long)written >= capacity - used) {
+        source[0] = '\0';
+        mxvk_console_wait_for_source(source, 0, 1);
+        mxvk_console_print("Console source is too long.");
+        return;
+    }
+
+    int status = mxvk_console_wait_for_source(source, continuing, !text[0]);
+    if (status > 0)
+        return;
+    if (status < 0 || !mxvk_console_eval(source, background))
+        mxvk_console_print("Could not start console evaluation.");
+    source[0] = '\0';
+}
+
+int console_demo_command(char *line, char *pending, unsigned long capacity, int background) {
+    if (pending[0]) {
+        console_demo_submit(line, pending, capacity, background);
+        return 1;
+    }
+
     char *command = line + cstd_strspn(line, " \t");
     unsigned long long length = cstd_strcspn(command, " \t");
     char *arguments = command + length;
@@ -19,6 +51,7 @@ int console_demo_command(char *line, int background) {
     if (length == 4 && cstd_strncmp(command, "help", length) == 0) {
         mxvk_console_print("help, clear, echo <text>, about, font-size <points>, quit, exit");
         mxvk_console_print("Enter ls-C code directly or use eval <source>.");
+        mxvk_console_print("At the ... prompt, submit a blank line after the code is complete. Use :cancel or Ctrl+C to discard it.");
         mxvk_console_print("Enter submits input. Ctrl+C interrupts a running script. Ctrl+D sends EOF.");
     } else if (length == 4 && cstd_strncmp(command, "echo", length) == 0) {
         mxvk_console_print(arguments);
@@ -39,9 +72,8 @@ int console_demo_command(char *line, int background) {
                (cstd_strncmp(command, "quit", length) == 0 || cstd_strncmp(command, "exit", length) == 0)) {
         return 0;
     } else {
-        const char *source = length == 4 && cstd_strncmp(command, "eval", length) == 0 ? arguments : command;
-        if (!mxvk_console_eval(source, background))
-            mxvk_console_print("Could not start console evaluation.");
+        const char *source = length == 4 && cstd_strncmp(command, "eval", length) == 0 ? arguments : line;
+        console_demo_submit(source, pending, capacity, background);
     }
     return 1;
 }
@@ -50,7 +82,7 @@ int console_demo_read(char *line, unsigned long capacity) {
     unsigned long length = 0;
     int byte = mxvk_console_read();
     if (byte < 0)
-        return 0;
+        return byte == -2 ? -2 : 0;
     while (byte > 0) {
         if (length < capacity - 1)
             line[length] = (char)byte;
@@ -152,6 +184,8 @@ int main(int argc, char **argv) {
     unsigned long long start = mxvk_ticks();
     int result = 0;
     char line[4096];
+    char pending[65536];
+    pending[0] = '\0';
     while (mxvk_running()) {
         width = mxvk_width();
         height = mxvk_height();
@@ -174,9 +208,13 @@ int main(int argc, char **argv) {
         }
         int read;
         while (mxvk_running() && (read = console_demo_read(line, sizeof(line))) != 0) {
-            if (read < 0)
+            if (read == -2) {
+                pending[0] = '\0';
+            } else if (read < 0) {
+                pending[0] = '\0';
+                mxvk_console_wait_for_source(pending, 0, 1);
                 mxvk_console_print("Console command is too long.");
-            else if (!console_demo_command(line, background)) {
+            } else if (!console_demo_command(line, pending, sizeof(pending), background)) {
                 mxvk_close();
                 return 0;
             }
