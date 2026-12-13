@@ -164,6 +164,7 @@ namespace mx {
     struct Interpreter::Implementation {
         SemanticAnalyzer analyzer;
         std::unordered_map<std::string, NativeCallback> callbacks;
+        std::set<std::string> variadic_callbacks;
         struct ImportedFunction {
             TypePtr signature;
             CstdOperation operation;
@@ -179,6 +180,13 @@ namespace mx {
         size_t remaining = 0;
         std::string *eval_output = nullptr;
         const InteractiveConsole *console_io = nullptr;
+        std::function<int()> host_read;
+        std::function<void(std::string_view)> host_write;
+        bool has_console_io() const { return console_io || host_read; }
+        void flush_console() {
+            if (console_io)
+                console_io->flush();
+        }
         std::optional<int> console_lookahead;
         bool console_eof = false;
         unsigned console_ticks = 0;
@@ -315,7 +323,10 @@ namespace mx {
             if (auto imported = imported_functions.find(name); imported != imported_functions.end())
                 require(signature->equals(*imported->second.signature), "module function prototype does not match imported signature: " + name);
             require(signature->has_prototype, "native function requires a C prototype: " + name);
-            require(arguments.size() == signature->parameters.size(), "wrong argument count for " + name);
+            const size_t fixed = signature->parameters.size();
+            const bool variadic = variadic_callbacks.contains(name);
+            require(variadic ? arguments.size() >= fixed : arguments.size() == fixed,
+                    "wrong argument count for " + name);
             require(bare(signature->element)->kind == K::Scalar, "native callbacks return scalars or void only");
             tick();
             auto lifetime = std::make_shared<int>(0);
@@ -323,7 +334,8 @@ namespace mx {
             std::vector<NativeObject> objects;
             try {
                 for (size_t i = 0; i < arguments.size(); ++i) {
-                    auto ref = allocate(signature->parameters[i], false);
+                    const auto &type = i < fixed ? signature->parameters[i] : arguments[i].type;
+                    auto ref = allocate(type, false);
                     temporaries.push_back(ref.pointer.allocation);
                     store(ref, arguments[i], true);
                     objects.push_back(native_object(ref, lifetime));
@@ -1304,7 +1316,7 @@ namespace mx {
         }
         Value print(const std::vector<Value> &input) {
             const auto output = format_output(input);
-            if (eval_output || console_io) {
+            if (eval_output || has_console_io()) {
                 append_eval_output(output);
                 return integer(output.size());
             }
@@ -1319,14 +1331,16 @@ namespace mx {
             if (eval_output) {
                 require(text.size() <= limits.output_bytes - eval_output->size(), "cstd_eval output limit exceeded");
                 eval_output->append(text);
-            } else {
+            } else if (console_io) {
                 console_io->write(text.data(), text.size());
+            } else {
+                host_write(text);
             }
         }
         int read_console_byte() {
             if (console_lookahead)
                 return *std::exchange(console_lookahead, std::nullopt);
-            const int byte = console_io->read();
+            const int byte = console_io ? console_io->read() : host_read();
             require(byte != -2, "execution interrupted");
             console_eof = byte == EOF;
             return byte;
@@ -1340,7 +1354,7 @@ namespace mx {
             return handle == cstd_stdout_handle || handle == cstd_stderr_handle;
         }
         int read_stream(uint64_t handle, const ImportedFunction &imported, const std::function<int(CstdStream)> &read) {
-            if (console_io && handle == cstd_stdin_handle)
+            if (has_console_io() && handle == cstd_stdin_handle)
                 return read(console_input_stream());
             return imported.file_access(handle, read);
         }
@@ -1350,7 +1364,7 @@ namespace mx {
             if (operation == O::GetChar)
                 return integer(read_console_byte());
             if (operation == O::FlushOutput) {
-                console_io->flush();
+                flush_console();
                 return integer(0);
             }
 
@@ -1376,7 +1390,7 @@ namespace mx {
                     return integer(0);
                 }
                 if (operation == O::FlushFile) {
-                    console_io->flush();
+                    flush_console();
                     return integer(0);
                 }
             }
@@ -1602,7 +1616,7 @@ namespace mx {
             };
             if (reading) {
                 read_stream(handle, imported, transfer);
-            } else if (console_io && output_handle(handle)) {
+            } else if (has_console_io() && output_handle(handle)) {
                 transfer({this, nullptr, nullptr, nullptr, [](void *runtime, const char *data, size_t length) {
                     static_cast<Implementation *>(runtime)->append_eval_output(std::string_view(data, length));
                     return length;
@@ -1680,7 +1694,7 @@ namespace mx {
             }
             if (operation == O::Print) {
                 const auto output = format_output(args);
-                if (eval_output || console_io) {
+                if (eval_output || has_console_io()) {
                     append_eval_output(output);
                     return integer(output.size());
                 }
@@ -1706,7 +1720,7 @@ namespace mx {
                 return status(scan(input, args.subspan(1), parameters[1]));
             }
             if (operation == O::Scan) {
-                ScanInput input(console_io ? console_input_stream() : CstdStream{
+                ScanInput input(has_console_io() ? console_input_stream() : CstdStream{
                     stdin, [](void *stream) { return std::fgetc(static_cast<std::FILE *>(stream)); },
                     [](void *stream, int c) { std::ungetc(c, static_cast<std::FILE *>(stream)); }, nullptr, nullptr,
                 });
@@ -1743,7 +1757,7 @@ namespace mx {
                 return {type, result == 0 ? buffer.pointer : Pointer{}};
             }
             const auto handle = bits(convert(args[0], parameters[0]));
-            if (operation == O::PrintFile && (eval_output || console_io) && output_handle(handle)) {
+            if (operation == O::PrintFile && (eval_output || has_console_io()) && output_handle(handle)) {
                 const auto output = format_output(args.subspan(1));
                 append_eval_output(output);
                 return integer(output.size());
@@ -1764,8 +1778,8 @@ namespace mx {
                 return print(arguments);
             if (auto imported = imported_functions.find(name);
                 imported != imported_functions.end() && imported->second.operation != CstdOperation::None &&
-                (eval_output || console_io || !plain_output(imported->second.operation)) &&
-                (console_io || !interactive_stdio(imported->second.operation))) {
+                (eval_output || has_console_io() || !plain_output(imported->second.operation)) &&
+                (has_console_io() || !interactive_stdio(imported->second.operation))) {
                 const auto &function = imported->second;
                 if (function.operation < CstdOperation::Print)
                     return invoke_memory(name, arguments, std::move(signature), function);
@@ -1961,18 +1975,21 @@ namespace mx {
                 return integer(0);
 
             console_io = imported.console.get();
-            console_lookahead.reset();
-            console_eof = false;
-            console_ticks = 0;
             struct RestoreConsole {
                 Implementation &runtime;
                 SourceLocation location;
+                std::optional<int> lookahead;
+                bool eof;
                 ~RestoreConsole() {
                     runtime.console_io->end();
                     runtime.console_io = nullptr;
+                    runtime.console_lookahead = lookahead;
+                    runtime.console_eof = eof;
                     runtime.location = std::move(location);
                 }
-            } restore{*this, location};
+            } restore{*this, location, std::exchange(console_lookahead, std::nullopt),
+                      std::exchange(console_eof, false)};
+            console_ticks = 0;
 
             try {
                 if (auto result = submit(source)) {
@@ -2105,7 +2122,7 @@ namespace mx {
                     require(symbol->kind == SemanticSymbolKind::Function && symbol->type->equals(*imported.signature), "module function prototype does not match imported signature: " + name);
         }
         void configure_variadic_imports(SemanticAnalyzer &environment) {
-            std::set<std::string> names;
+            auto names = variadic_callbacks;
             for (const auto &[name, imported] : imported_functions)
                 if (variadic(imported.operation))
                     names.insert(name);
@@ -2119,9 +2136,14 @@ namespace mx {
         implementation->require(!implementation->in_callback, "cannot reenter interpreter from native callback");
         auto next = std::make_unique<Implementation>(limits);
         next->callbacks = implementation->callbacks;
+        next->variadic_callbacks = implementation->variadic_callbacks;
         next->imported_functions = implementation->imported_functions;
         next->imported_source = implementation->imported_source;
         next->interrupt_handler = implementation->interrupt_handler;
+        next->host_read = implementation->host_read;
+        next->host_write = implementation->host_write;
+        next->console_lookahead = implementation->console_lookahead;
+        next->console_eof = implementation->console_eof;
         return next;
     }
     void Interpreter::load(const ProgramNode &program) {
@@ -2148,10 +2170,46 @@ namespace mx {
         implementation->require(!implementation->in_callback, "cannot reenter interpreter from native callback");
         implementation->interrupt_handler = std::move(handler);
     }
+    void Interpreter::set_console_io(std::function<int()> read,
+                                     std::function<void(std::string_view)> write) {
+        auto &runtime = *implementation;
+        runtime.require(!runtime.in_callback && !runtime.console_io, "cannot replace active console input");
+        runtime.require(read && write, "console input and output callbacks are required");
+        runtime.host_read = std::move(read);
+        runtime.host_write = std::move(write);
+        runtime.console_lookahead.reset();
+        runtime.console_eof = false;
+    }
     void Interpreter::import_module(const std::string &module_path, const std::string &declarations_path) {
         auto &runtime = *implementation;
         runtime.require(!runtime.in_callback, "cannot reenter interpreter from native callback");
         auto imports = load_native_module(module_path, declarations_path);
+        if (runtime.host_read) {
+            std::vector<NativeImport> aliases;
+            using O = CstdOperation;
+            for (const auto &function : imports.functions) {
+                if (!function.name.starts_with("cstd_"))
+                    continue;
+                std::string_view declaration;
+                switch (function.operation) {
+                case O::Scan: declaration = "int scanf(const char *format);"; break;
+                case O::ScanFile: declaration = "int fscanf(unsigned long long file, const char *format);"; break;
+                case O::ReadLine: declaration = "char *fgets(char *buffer, int count, unsigned long long file);"; break;
+                case O::ReadBlock: declaration = "unsigned long fread(void *buffer, unsigned long size, unsigned long count, unsigned long long file);"; break;
+                case O::GetChar: declaration = "int getchar(void);"; break;
+                case O::GetFileChar: declaration = "int fgetc(unsigned long long file);"; break;
+                case O::FileEof: declaration = "int feof(unsigned long long file);"; break;
+                case O::FileError: declaration = "int ferror(unsigned long long file);"; break;
+                default: continue;
+                }
+                aliases.push_back(function);
+                aliases.back().name = function.name.substr(5);
+                imports.declarations += declaration;
+                imports.declarations += '\n';
+            }
+            for (auto &alias : aliases)
+                imports.functions.push_back(std::move(alias));
+        }
         for (const auto &function : imports.functions) {
             runtime.require(!builtin_print(function.name), "invalid or reserved native function name");
             runtime.require(!runtime.callbacks.contains(function.name) && !runtime.imported_functions.contains(function.name), "native function already registered: " + function.name);
@@ -2179,6 +2237,11 @@ namespace mx {
         auto symbol = runtime.analyzer.symbols().lookup(name);
         runtime.require(!symbol || symbol->kind == SemanticSymbolKind::Function, "native callback conflicts with C object: " + name);
         runtime.callbacks.emplace(name, std::move(callback));
+    }
+    void Interpreter::register_variadic_function(const std::string &name, NativeCallback callback) {
+        register_function(name, std::move(callback));
+        implementation->variadic_callbacks.insert(name);
+        implementation->configure_variadic_imports(implementation->analyzer);
     }
     ExecutionValue Interpreter::call(const std::string &name, const std::vector<ExecutionValue> &arguments) {
         auto &runtime = *implementation;

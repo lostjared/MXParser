@@ -7,6 +7,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -98,6 +99,11 @@ namespace mx {
         ExecutionValue call_main(const std::vector<std::string> &arguments = {});
         /** Poll for cancellation during execution. Returning true interrupts execution with normal scope cleanup. Survives load(). */
         void set_interrupt_handler(std::function<bool()> handler);
+        /** Bind the REPL's standard input and output. The input callback returns
+         * a byte, EOF (-1), or interruption (-2). Attach before importing cstd
+         * to make standard names such as scanf, fgets and getchar available. */
+        void set_console_io(std::function<int()> read,
+                            std::function<void(std::string_view)> write);
         /** Load typedefs and __import__ prototypes from a text file and bind exported C symbols from a shared library. Imports survive load(). */
         void import_module(const std::string &module_path, const std::string &declarations_path);
         /** Map an external C function prototype to a C++ callback. Registrations survive load().
@@ -105,6 +111,9 @@ namespace mx {
          * Return a scalar or monostate for void. Reentering this interpreter is unsupported.
          */
         void register_function(const std::string &name, NativeCallback callback);
+        /** Bind a callback that accepts trailing scalar arguments after the fixed
+         * C prototype. The callback receives those arguments in their evaluated types. */
+        void register_variadic_function(const std::string &name, NativeCallback callback);
         /** Convenience adapter for C++ functions taking numbers, strings, or NativeObject views. */
         template <typename R, typename... Args> void register_function(const std::string &name, R (*function)(Args...)) {
             if (!function)
