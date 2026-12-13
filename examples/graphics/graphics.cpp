@@ -82,7 +82,12 @@ int gfx_open(const char *title, int width, int height) {
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
         return error(SDL_GetError());
     graphics.initialized = true;
+#ifdef _WIN32
+    // Wait for the script's first frame before bringing the window onscreen.
+    if (!SDL_CreateWindowAndRenderer(title, width, height, SDL_WINDOW_HIDDEN, &graphics.window, &graphics.renderer)) {
+#else
     if (!SDL_CreateWindowAndRenderer(title, width, height, 0, &graphics.window, &graphics.renderer)) {
+#endif
         error(SDL_GetError());
         graphics.close();
         return 0;
@@ -126,6 +131,10 @@ int gfx_present(void) {
     bool success = SDL_SetRenderTarget(graphics.renderer, nullptr);
     if (success)
         success = SDL_RenderTexture(graphics.renderer, graphics.canvas, nullptr, nullptr) && SDL_RenderPresent(graphics.renderer);
+#ifdef _WIN32
+    if (success && (SDL_GetWindowFlags(graphics.window) & SDL_WINDOW_HIDDEN))
+        success = SDL_ShowWindow(graphics.window);
+#endif
     int result = checked(success);
     return checked(SDL_SetRenderTarget(graphics.renderer, graphics.canvas)) && result;
 }
