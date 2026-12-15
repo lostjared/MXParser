@@ -19,6 +19,15 @@ namespace mx {
     using CstdFileAccess = std::function<int(unsigned long long, const std::function<int(CstdStream)> &)>;
     using CstdPathAccess = std::function<int(const char *, const char *, const std::function<int(CstdStream)> &)>;
 
+    struct BoundInteractiveConsole {
+        std::function<int(int)> begin;
+        std::function<int()> poll;
+        std::function<int()> read;
+        std::function<void(const char *, std::size_t)> write;
+        std::function<void()> flush;
+        std::function<void()> end;
+    };
+
     struct NativeImport {
         std::string name;
         TypePtr signature;
@@ -26,11 +35,11 @@ namespace mx {
         CstdOperation operation = CstdOperation::None;
         CstdFileAccess file_access;
         CstdPathAccess path_access;
-        std::shared_ptr<const InteractiveConsole> console;
+        std::shared_ptr<const BoundInteractiveConsole> console;
     };
     struct NativeModuleImports {
         std::string declarations;
         std::vector<NativeImport> functions;
     };
-    NativeModuleImports load_native_module(const std::string &module_path, const std::string &declarations_path);
+    NativeModuleImports load_native_module(const std::string &module_path, const std::string &declarations_path, NativeModuleDispatch dispatch);
 } // namespace mx

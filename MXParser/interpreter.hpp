@@ -69,6 +69,9 @@ namespace mx {
         std::shared_ptr<State> state;
     };
     using NativeCallback = std::function<ExecutionValue(const std::vector<NativeObject> &)>;
+    /** Execute a native operation synchronously. The dispatcher must finish the operation
+     * before returning and may use its name to leave thread-safe operations on the caller. */
+    using NativeModuleDispatch = std::function<void(std::string_view, const std::function<void()> &)>;
     class ExecutionException : public std::runtime_error {
       public:
         ExecutionException(const std::string &message, SourceLocation location);
@@ -106,6 +109,8 @@ namespace mx {
                             std::function<void(std::string_view)> write);
         /** Load typedefs and __import__ prototypes from a text file and bind exported C symbols from a shared library. Imports survive load(). */
         void import_module(const std::string &module_path, const std::string &declarations_path);
+        void import_module(const std::string &module_path, const std::string &declarations_path,
+                           NativeModuleDispatch dispatch);
         /** Map an external C function prototype to a C++ callback. Registrations survive load().
          * Parameters use C value semantics; pointer views can modify interpreter objects.
          * Return a scalar or monostate for void. Reentering this interpreter is unsupported.

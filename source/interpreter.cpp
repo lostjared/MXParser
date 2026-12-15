@@ -170,7 +170,7 @@ namespace mx {
             CstdOperation operation;
             CstdFileAccess file_access;
             CstdPathAccess path_access;
-            std::shared_ptr<const InteractiveConsole> console;
+            std::shared_ptr<const BoundInteractiveConsole> console;
         };
         std::unordered_map<std::string, ImportedFunction> imported_functions;
         std::string imported_source;
@@ -179,7 +179,7 @@ namespace mx {
         ExecutionLimits limits;
         size_t remaining = 0;
         std::string *eval_output = nullptr;
-        const InteractiveConsole *console_io = nullptr;
+        const BoundInteractiveConsole *console_io = nullptr;
         std::function<int()> host_read;
         std::function<void(std::string_view)> host_write;
         bool has_console_io() const { return console_io || host_read; }
@@ -2181,9 +2181,13 @@ namespace mx {
         runtime.console_eof = false;
     }
     void Interpreter::import_module(const std::string &module_path, const std::string &declarations_path) {
+        import_module(module_path, declarations_path, {});
+    }
+    void Interpreter::import_module(const std::string &module_path, const std::string &declarations_path,
+                                    NativeModuleDispatch dispatch) {
         auto &runtime = *implementation;
         runtime.require(!runtime.in_callback, "cannot reenter interpreter from native callback");
-        auto imports = load_native_module(module_path, declarations_path);
+        auto imports = load_native_module(module_path, declarations_path, std::move(dispatch));
         if (runtime.host_read) {
             std::vector<NativeImport> aliases;
             using O = CstdOperation;

@@ -6,6 +6,8 @@
 #ifdef MXPARSER_NATIVE_MODULES
 #include "native_path.hpp"
 #include <array>
+#include <chrono>
+#include <thread>
 #include <cstring>
 #include <exception>
 #include <ffi.h>
@@ -147,7 +149,8 @@ namespace mx {
         }
         class Module {
           public:
-            explicit Module(const std::string &path) {
+            explicit Module(const std::string &path, NativeModuleDispatch dispatch)
+                : dispatch(std::move(dispatch)) {
 #ifdef _WIN32
                 auto wide = native_path(path).wstring();
                 handle = LoadLibraryW(wide.c_str());
@@ -166,6 +169,19 @@ namespace mx {
                 dlclose(handle);
 #endif
             }
+            template <typename R, typename... Args>
+            R invoke(std::string_view name, R (*function)(Args...), Args... args) {
+                if (!dispatch)
+                    return function(args...);
+                if constexpr (std::is_void_v<R>) {
+                    dispatch(name, [&] { function(args...); });
+                } else {
+                    R result{};
+                    dispatch(name, [&] { result = function(args...); });
+                    return result;
+                }
+            }
+            NativeModuleDispatch dispatch;
             Module(const Module &) = delete;
             Module &operator=(const Module &) = delete;
             void (*symbol(const std::string &name, bool required = true))() {
@@ -346,9 +362,10 @@ namespace mx {
             std::shared_ptr<Module> module;
             TypePtr signature;
             void (*address)();
+            std::string name;
             ffi_cif cif{};
             std::vector<ffi_type *> arguments;
-            Function(std::shared_ptr<Module> module, TypePtr signature, const std::string &name) : module(std::move(module)), signature(std::move(signature)), address(this->module->symbol(name)) {
+            Function(std::shared_ptr<Module> module, TypePtr signature, const std::string &name) : module(std::move(module)), signature(std::move(signature)), address(this->module->symbol(name)), name(name) {
                 for (const auto &type : this->signature->parameters)
                     arguments.push_back(abi_type(type, false));
                 if (ffi_prep_cif(&cif, FFI_DEFAULT_ABI, static_cast<unsigned>(arguments.size()), abi_type(this->signature->element, true), arguments.data()) != FFI_OK)
@@ -371,12 +388,16 @@ namespace mx {
                     pointers[i] = buffers[i].data.data();
                 }
                 Buffer returned;
-                ffi_call(&cif, address, returned.data.data(), pointers.data());
+                const auto call = [&] { ffi_call(&cif, address, returned.data.data(), pointers.data()); };
+                if (module->dispatch)
+                    module->dispatch(name, call);
+                else
+                    call();
                 return result(returned, bare(signature->element).scalar);
             }
         };
     } // namespace
-    NativeModuleImports load_native_module(const std::string &module_path, const std::string &declarations_path) {
+    NativeModuleImports load_native_module(const std::string &module_path, const std::string &declarations_path, NativeModuleDispatch dispatch) {
         std::ifstream file(native_path(declarations_path));
         if (!file)
             throw std::runtime_error("cannot open import declarations: " + declarations_path);
@@ -451,7 +472,7 @@ namespace mx {
             throw std::runtime_error("import file must contain __import__ function prototypes ending in ;");
         SemanticAnalyzer analyzer;
         analyzer.validate(*program);
-        auto module = std::make_shared<Module>(module_path);
+        auto module = std::make_shared<Module>(module_path, std::move(dispatch));
         NativeModuleImports imports;
         imports.declarations = program->to_string();
         const bool standard_streams = module->symbol("cstd_interpreter_standard_streams", false) != nullptr;
@@ -475,7 +496,31 @@ namespace mx {
                 const auto *console = entry();
                 if (!console || !console->begin || !console->poll || !console->read || !console->write || !console->flush || !console->end)
                     throw std::runtime_error("module does not provide an interactive console: " + name);
-                imports.functions.push_back({name, signature, {}, operation, {}, {}, {module, console}});
+                const auto read_pending = reinterpret_cast<int (*)()>(module->symbol("mxvk_interpreter_console_read_pending", false));
+                auto bound = std::make_shared<BoundInteractiveConsole>();
+                bound->begin = [module, console, read_pending](int background) {
+                    if (module->dispatch && !read_pending)
+                        throw std::runtime_error("MXVK console dispatch requires an updated MXVK module");
+                    return module->invoke("console_begin", console->begin, background);
+                };
+                bound->poll = [module, console] { return module->invoke("console_poll", console->poll); };
+                bound->read = [module, console, read_pending] {
+                    if (!module->dispatch)
+                        return console->read();
+                    // Input waits on the script thread while each poll renders on the video thread.
+                    for (;;) {
+                        const int byte = module->invoke("console_read", read_pending);
+                        if (byte != console_input_pending)
+                            return byte;
+                        std::this_thread::sleep_for(std::chrono::milliseconds(8));
+                    }
+                };
+                bound->write = [module, console](const char *data, std::size_t size) {
+                    module->invoke("console_write", console->write, data, size);
+                };
+                bound->flush = [module, console] { module->invoke("console_flush", console->flush); };
+                bound->end = [module, console] { module->invoke("console_end", console->end); };
+                imports.functions.push_back({name, signature, {}, operation, {}, {}, std::move(bound)});
                 continue;
             }
             if (operation != CstdOperation::None && !plain_output(operation) && !interactive_stdio(operation)) {
@@ -504,6 +549,6 @@ namespace mx {
 } // namespace mx
 #else
 namespace mx {
-    NativeModuleImports load_native_module(const std::string &, const std::string &) { throw std::runtime_error("native modules are disabled; rebuild with WITH_NATIVE_MODULES=ON and libffi"); }
+    NativeModuleImports load_native_module(const std::string &, const std::string &, NativeModuleDispatch) { throw std::runtime_error("native modules are disabled; rebuild with WITH_NATIVE_MODULES=ON and libffi"); }
 } // namespace mx
 #endif
