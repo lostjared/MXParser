@@ -110,6 +110,21 @@ Both accept whole numbers from 1 to 128. For example:
 ls-c -m cstd,mxvk -r examples/mxvk/console-demo.c --instructions 0 -- --font-size 28
 ```
 
+## Circuit Stack
+
+Circuit Stack is a single-player falling-block game with a 12-by-18 board,
+three- to five-cell pieces, and a procedural Vulkan playfield. Consecutive
+line clears build a scoring chain. The best score is saved beside
+`circuit-stack.c` when that directory is writable.
+
+Build and play with `cmake --build build/mxvk-demo --target run-mxvk-circuit-stack`.
+In MasterX, open mXTerm from the install directory and enter
+`run("examples/mxvk/circuit-stack.c");`.
+
+Press **Enter** to start, **Left/Right** to move, **Down** to drop faster,
+**Up/X** or **Z** to rotate, **Space** to hard drop, and **C** to hold.
+Use **W/A/S/D** to orbit, **P** to pause, **R** to restart, and **Escape** to quit.
+
 ## Darkside prism
 
 Run the [ls-C port](darkside.c) of MXVK's Python Darkside example with:
@@ -232,7 +247,7 @@ Sprite, model, and capture functions return positive handles on creation and
 | Renderer | `mxvk_open` opens a resizable vsynced window. `mxvk_open_window` accepts fullscreen and vsync flags. `mxvk_open_headless` renders without a display. Set the clear color with 0–255 RGBA channels. `mxvk_width` and `mxvk_height` report the render extent after targets have been created. `mxvk_render_size` changes the headless extent or requests a fixed render extent for windowed post-processing. |
 | Input | After presenting, `mxvk_key` and `mxvk_mouse_button` return and consume the most recent press. `mxvk_key_down` queries SDL keycode state. `mxvk_mouse_x` and `mxvk_mouse_y` report the pointer position. Gamepad buttons and axes use SDL3's mapped indices and axis values. |
 | 2D sprites | Load PNGs with `mxvk_sprite_load` or allocate a texture with `mxvk_sprite_create`. Pass empty shader paths for the built-in pipeline. Draw into a rectangle or with scale and rotation in radians. Fill a texture with one color or upload an RGBA8 image as eight hex digits per pixel in row order, with no prefix or separators. |
-| Text | Set a TTF font with `mxvk_font`, measure UTF-8 text with `mxvk_text_width` and `mxvk_text_height`, and queue it with `mxvk_text`. The preview text API draws a window overlay excluded from frame readback. Builds and installs include a font alongside the default SPIR-V shaders in the executable's `data` directory. |
+| Text | Choose a TTF font with `mxvk_font` or set the bundled font size with `mxvk_font_default`. Measure UTF-8 text with `mxvk_text_width` and `mxvk_text_height`, and queue it with `mxvk_text`. The preview text API draws a window overlay excluded from frame readback. Builds and installs include a font alongside the default SPIR-V shaders in the executable's `data` directory. |
 | 3D | Set a Y-up perspective camera with `mxvk_camera`, using degrees for its field of view. Billboard sprites use `mxvk_sprite3d_*` and accept empty shader paths for the default shaders. `mxvk_model_load` accepts MXVK mesh formats such as OBJ and MXMOD plus two compatible SPIR-V model shaders and optional texture paths. `mxvk_model_draw` submits one transform per model per frame, with rotations in radians. |
 | Shaders | Set per-draw shader parameters with `mxvk_sprite_params` or attach a full-frame fragment shader with `mxvk_post_shader`. `mxvk_post_params`, `mxvk_post_time`, and `mxvk_post_clear` control that effect. Use SPIR-V shaders that match MXVK's sprite, model, or post-processing interface as appropriate. |
 | Readback | `mxvk_snapshot` saves a rendered frame as PNG. With readback enabled, `mxvk_pixel` returns the latest available pixel as `0xRRGGBBAA` or `-1` if unavailable or out of bounds. Readback is enabled by default in headless mode. Windowed readback may lag the current frame. |

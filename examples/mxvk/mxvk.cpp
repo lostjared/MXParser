@@ -19,6 +19,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include "../repl_input.hpp"
 #include "../../source/interactive_console.hpp"
+#include "../../source/native_path.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -829,6 +830,23 @@ LS_MXVK_EXPORT long long mxvk_pixel(int x, int y) { return active_window ? activ
 LS_MXVK_EXPORT int mxvk_font(const char *path, int size) {
     return with_window([&](ModuleWindow &window) {
         window.setFont(required_string(path), size);
+        return 1;
+    });
+}
+
+LS_MXVK_EXPORT int mxvk_font_default(int size) {
+    return with_window([&](ModuleWindow &window) {
+        if (size <= 0)
+            return 0;
+        const fs::path relative = fs::path("data") / "default.ttf";
+        const char *base = SDL_GetBasePath();
+        const fs::path bundled = base ? mx::native_path(base) / relative : relative;
+        std::error_code error;
+        const auto &font = fs::is_regular_file(bundled, error) ? bundled : relative;
+        if (!fs::is_regular_file(font, error))
+            throw std::runtime_error("Could not find the bundled data/default.ttf font");
+        const auto path = font.u8string();
+        window.setFont(std::string(path.begin(), path.end()), size);
         return 1;
     });
 }

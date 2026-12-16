@@ -112,3 +112,14 @@ install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/engine/mxvk/shaders/"
     DESTINATION ${CMAKE_INSTALL_BINDIR}/data
     FILES_MATCHING PATTERN "*.spv")
 install(FILES "${MXVK_SOURCE_DIR}/mxvk/data/default.ttf" DESTINATION ${CMAKE_INSTALL_BINDIR}/data)
+
+set(circuit_stack_dir "${PROJECT_BINARY_DIR}/circuit-stack")
+set(circuit_stack_shader "${circuit_stack_dir}/field.frag.spv")
+add_custom_command(OUTPUT "${circuit_stack_shader}"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${circuit_stack_dir}"
+    COMMAND "${GLSLC_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/circuit-stack.frag" -o "${circuit_stack_shader}"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/circuit-stack.frag"
+    VERBATIM)
+add_custom_target(ls-mxvk-circuit-stack-assets ALL DEPENDS "${circuit_stack_shader}")
+install(FILES circuit-stack.c DESTINATION "${CMAKE_INSTALL_DATADIR}/ls-c/examples/mxvk")
+install(FILES "${circuit_stack_shader}" DESTINATION "${CMAKE_INSTALL_DATADIR}/ls-c/examples/mxvk/circuit-stack")

@@ -40,6 +40,7 @@ __import__ int mxvk_snapshot(const char *path);
 __import__ int mxvk_readback(int enabled);
 __import__ long long mxvk_pixel(int x, int y);
 __import__ int mxvk_font(const char *path, int size);
+__import__ int mxvk_font_default(int size);
 __import__ int mxvk_preview_font(const char *path, int size);
 __import__ int mxvk_text(const char *text, int x, int y, int red, int green, int blue, int alpha);
 __import__ int mxvk_preview_text(const char *text, int x, int y, int red, int green, int blue, int alpha);

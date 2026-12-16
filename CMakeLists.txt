@@ -164,6 +164,12 @@ if(WITH_MXVK_DEMO)
         DEPENDS ls-c cstd ls-mxvk-darkside-assets
         WORKING_DIRECTORY "$<TARGET_FILE_DIR:ls-mxvk>"
         USES_TERMINAL VERBATIM)
+    add_custom_target(run-mxvk-circuit-stack
+        COMMAND $<TARGET_FILE:ls-c> --instructions 0
+            --run-program "${CMAKE_CURRENT_SOURCE_DIR}/examples/mxvk/circuit-stack.c"
+        DEPENDS ls-c cstd ls-mxvk-circuit-stack-assets
+        WORKING_DIRECTORY "$<TARGET_FILE_DIR:ls-mxvk>"
+        USES_TERMINAL VERBATIM)
 endif()
 add_executable(native-example examples/native.cpp)
 target_link_libraries(native-example PRIVATE mxparser MXLex::mxlex)
