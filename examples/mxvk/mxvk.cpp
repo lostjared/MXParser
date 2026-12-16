@@ -894,6 +894,43 @@ LS_MXVK_EXPORT int mxvk_sprite_load(const char *path, const char *vertex_shader,
     });
 }
 
+LS_MXVK_EXPORT int mxvk_sprite_load_layers(int sprite, const char *directory, const char *filenames, const char *fragment_shader) {
+    return with_sprite(sprite, [&](auto &image) {
+        const std::filesystem::path root(optional_string(directory));
+        std::string_view remaining(optional_string(filenames));
+        using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
+        std::vector<Surface> layers;
+        while (!remaining.empty()) {
+            const auto end = remaining.find('\n');
+            auto filename = remaining.substr(0, end);
+            if (!filename.empty() && filename.back() == '\r')
+                filename.remove_suffix(1);
+            if (filename.empty() || layers.size() == 256)
+                return 0;
+            const auto path = (root / filename).string();
+            const Surface png(mxvk::LoadPNG(path.c_str()), SDL_DestroySurface);
+            if (!png)
+                throw std::runtime_error("Failed to load texture layer: " + path);
+            Surface rgba(SDL_ConvertSurface(png.get(), SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface);
+            if (!rgba)
+                throw std::runtime_error(SDL_GetError());
+            if (!layers.empty() && (rgba->w != layers.front()->w || rgba->h != layers.front()->h))
+                throw std::runtime_error("Sprite texture layers must have equal dimensions");
+            layers.push_back(std::move(rgba));
+            remaining.remove_prefix(end == std::string_view::npos ? remaining.size() : end + 1);
+        }
+        if (layers.empty())
+            return 0;
+        image.enableHistoryTexture(layers.front()->w, layers.front()->h, static_cast<uint32_t>(layers.size()));
+        for (const auto &layer : layers)
+            image.updateHistoryTexture(layer->pixels, layer->w, layer->h, layer->pitch);
+        const auto *shader = optional_string(fragment_shader);
+        if (*shader)
+            image.setFragmentShaderPath(shader);
+        return 1;
+    });
+}
+
 LS_MXVK_EXPORT int mxvk_sprite_create(int width, int height, const char *vertex_shader, const char *fragment_shader) {
     return with_window([&](ModuleWindow &window) {
         if (width <= 0 || height <= 0)

@@ -47,6 +47,7 @@ __import__ int mxvk_preview_text(const char *text, int x, int y, int red, int gr
 __import__ int mxvk_text_width(const char *text);
 __import__ int mxvk_text_height(const char *text);
 __import__ int mxvk_sprite_load(const char *path, const char *vertex_shader, const char *fragment_shader);
+__import__ int mxvk_sprite_load_layers(int sprite, const char *directory, const char *filenames, const char *fragment_shader);
 __import__ int mxvk_sprite_create(int width, int height, const char *vertex_shader, const char *fragment_shader);
 __import__ int mxvk_sprite_destroy(int sprite);
 __import__ int mxvk_sprite_width(int sprite);

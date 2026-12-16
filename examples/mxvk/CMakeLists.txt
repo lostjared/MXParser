@@ -115,11 +115,23 @@ install(FILES "${MXVK_SOURCE_DIR}/mxvk/data/default.ttf" DESTINATION ${CMAKE_INS
 
 set(circuit_stack_dir "${PROJECT_BINARY_DIR}/circuit-stack")
 set(circuit_stack_shader "${circuit_stack_dir}/field.frag.spv")
+set(circuit_stack_asset_names block_ltblue.png block_green.png block_yellow.png
+    block_purple.png block_red.png block_orange.png block_dblue.png block_gray.png
+    psychedelic_background.png)
+set(circuit_stack_assets)
+foreach(name IN LISTS circuit_stack_asset_names)
+    list(APPEND circuit_stack_assets "${MXVK_SOURCE_DIR}/examples/tetris/data/${name}")
+endforeach()
 add_custom_command(OUTPUT "${circuit_stack_shader}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${circuit_stack_dir}"
     COMMAND "${GLSLC_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/circuit-stack.frag" -o "${circuit_stack_shader}"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/circuit-stack.frag"
     VERBATIM)
-add_custom_target(ls-mxvk-circuit-stack-assets ALL DEPENDS "${circuit_stack_shader}")
+add_custom_target(ls-mxvk-circuit-stack-assets ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${circuit_stack_assets} "${circuit_stack_dir}"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${MXVK_SOURCE_DIR}/LICENSE" "${circuit_stack_dir}/MXVK-LICENSE.txt"
+    DEPENDS "${circuit_stack_shader}" ${circuit_stack_assets} "${MXVK_SOURCE_DIR}/LICENSE"
+    VERBATIM)
 install(FILES circuit-stack.c DESTINATION "${CMAKE_INSTALL_DATADIR}/ls-c/examples/mxvk")
-install(FILES "${circuit_stack_shader}" DESTINATION "${CMAKE_INSTALL_DATADIR}/ls-c/examples/mxvk/circuit-stack")
+install(DIRECTORY "${circuit_stack_dir}/" DESTINATION "${CMAKE_INSTALL_DATADIR}/ls-c/examples/mxvk/circuit-stack"
+    FILES_MATCHING PATTERN "*.spv" PATTERN "*.png" PATTERN "MXVK-LICENSE.txt")
