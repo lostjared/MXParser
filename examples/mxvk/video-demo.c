@@ -1,3 +1,6 @@
+using cstd;
+using mxvk;
+
 int video_demo_find_shader(char *path, unsigned long capacity,
                            const char *source, int directory_length, const char *stage) {
     int length = cstd_snprintf(path, capacity, "%.*sdata/image.%s.spv", directory_length, source, stage);

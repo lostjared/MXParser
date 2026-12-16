@@ -1,3 +1,6 @@
+using cstd;
+using mxvk;
+
 int console_demo_font_size(const char *text) {
     text += cstd_strspn(text, " \t");
     unsigned long long digits = cstd_strspn(text, "0123456789");

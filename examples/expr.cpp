@@ -420,9 +420,6 @@ int main(int argc, char **argv) {
         return EXIT_FAILURE;
     }
 
-    if (mode == 'i' || (mode == 0 && !has_filename))
-        return mx::run_repl(has_filename ? input_filename.c_str() : nullptr, modules, limits);
-
     bool syntax_only = mode == 's';
     bool syntax_program = mode == 'S';
     bool print_result = mode == 'p';
@@ -430,6 +427,18 @@ int main(int argc, char **argv) {
     bool check_program = mode == 'c';
 
     try {
+        if (mode == 'i' || (mode == 0 && !has_filename)) {
+            std::string preload;
+            if (has_filename) {
+                std::ifstream input(native_path(input_filename), std::ios::binary);
+                if (!input)
+                    throw std::runtime_error("Cannot open file: " + input_filename);
+                preload.assign(std::istreambuf_iterator<char>(input), {});
+                read_source_modules(preload, argv[0], modules);
+            }
+            return mx::run_repl(preload, modules, limits);
+        }
+
         if (args_from_stdin)
             append_stdin_arguments(program_arguments);
         if (mode == 'e') {

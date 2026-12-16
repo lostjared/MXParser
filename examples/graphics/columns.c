@@ -1,5 +1,4 @@
 using graphics;
-using cstd;
 
 int columns_board[13][6];
 int columns_mark[13][6];

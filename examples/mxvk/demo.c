@@ -1,3 +1,5 @@
+using mxvk;
+
 int main(void) {
     if (!mxvk_open("MXVK from ls-c", 640, 400))
         return 1;

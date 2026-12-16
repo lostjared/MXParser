@@ -1,11 +1,9 @@
 #include "repl.hpp"
 #include "repl_input.hpp"
 #include "MXParser/interpreter.hpp"
-#include "../source/native_path.hpp"
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
-#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <memory>
@@ -196,7 +194,7 @@ namespace mx {
             return text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
         }
     } // namespace
-    int run_repl(const char *filename, const std::vector<ModulePaths> &modules, ExecutionLimits limits) {
+    int run_repl(const std::string &preload, const std::vector<ModulePaths> &modules, ExecutionLimits limits) {
         try {
             LineReader reader;
             auto make_interpreter = [limits] {
@@ -207,12 +205,8 @@ namespace mx {
             auto interpreter = make_interpreter();
             for (const auto &module : modules)
                 interpreter->import_module(module.library, module.imports);
-            if (filename) {
-                std::ifstream input(native_path(filename), std::ios::binary);
-                if (!input)
-                    throw std::runtime_error(std::string("Cannot open file: ") + filename);
-                interpreter->submit(std::string(std::istreambuf_iterator<char>(input), {}));
-            }
+            if (!preload.empty())
+                interpreter->submit(preload);
             if (reader.interactive())
                 std::cout << "ls-C Interactive use C expressions, statements, declarations, or functions. :help for commands.\n";
             std::string pending;

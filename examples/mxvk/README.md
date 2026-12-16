@@ -32,7 +32,7 @@ shader, then restart the demo to see the change.
 ```sh
 glslc examples/mxvk/shaders/image.vert -o examples/mxvk/data/image.vert.spv
 glslc examples/mxvk/shaders/image.frag -o examples/mxvk/data/image.frag.spv
-ls-c -m cstd,mxvk --instructions 0 -r examples/mxvk/image-demo.c
+ls-c --instructions 0 -r examples/mxvk/image-demo.c
 ```
 
 `--instructions 0` lets the demo render indefinitely by disabling the interpreter's instruction limit.
@@ -85,7 +85,7 @@ for `console-demo/data` in the working directory, then beside `console-demo.c`.
 To use the bundled assets from the repository root, run:
 
 ```sh
-ls-c -m cstd,mxvk -r examples/mxvk/console-demo.c --instructions 0
+ls-c -r examples/mxvk/console-demo.c --instructions 0
 ```
 
 Pass `-p PATH` after `--` to use another asset root containing a `data`
@@ -99,7 +99,7 @@ one with the console open or closed. The list wraps in filename order, and the
 window title shows the selected shader.
 
 ```sh
-ls-c -m cstd,mxvk -r examples/mxvk/console-demo.c --instructions 0 -- --image "images/my background.png" --shaders shaders
+ls-c -r examples/mxvk/console-demo.c --instructions 0 -- --image "images/my background.png" --shaders shaders
 ```
 
 The console starts at 20 pt. Set the starting size with `--font-size POINTS`
@@ -107,7 +107,7 @@ after `--`, or press F3 and enter `font-size POINTS` to resize the open console.
 Both accept whole numbers from 1 to 128. For example:
 
 ```sh
-ls-c -m cstd,mxvk -r examples/mxvk/console-demo.c --instructions 0 -- --font-size 28
+ls-c -r examples/mxvk/console-demo.c --instructions 0 -- --font-size 28
 ```
 
 ## Circuit Stack
@@ -146,7 +146,7 @@ quit. To pass options, build `ls-c`, `cstd`, and `ls-mxvk-darkside-assets`, then
 run from the directory containing the executable:
 
 ```sh
-./ls-c -m cstd,mxvk --instructions 0 -r /path/to/MXParser/examples/mxvk/darkside.c -- -r 1280x720 --enable-vsync
+./ls-c --instructions 0 -r /path/to/MXParser/examples/mxvk/darkside.c -- -r 1280x720 --enable-vsync
 ```
 
 Use `-p` or `--path` to select an asset root containing the `data` directory,
@@ -166,11 +166,11 @@ packages. The latter uses pkg-config for MXVK's FFmpeg discovery. An existing
 build can switch cached `OFF` settings back to `AUTO`. On Windows, the
 runtime DLLs for enabled dependencies must be available to ls-c.
 
-The Linux build places `libls-mxvk.so` and `mxvk.ls-h` beside `ls-c`. Load the
-module by name to run any program using the imports:
+The Linux build places `libls-mxvk.so` and `mxvk.ls-h` beside `ls-c`. The examples
+declare `using mxvk;` and also declare `using cstd;` where needed:
 
 ```sh
-./build/mxvk-demo/ls-c --module mxvk --print-result examples/mxvk/demo.c
+./build/mxvk-demo/ls-c --print-result examples/mxvk/demo.c
 ```
 
 ## Play a video file or camera
@@ -183,7 +183,7 @@ CMake build directory to use the compiled shaders there, or run the two
 `glslc` commands above to place them beside the demo. Pass the source after `--`.
 
 ```sh
-ls-c -m cstd,mxvk --instructions 0 -r examples/mxvk/video-demo.c -- "clips/my video.mp4"
+ls-c --instructions 0 -r examples/mxvk/video-demo.c -- "clips/my video.mp4"
 ls-c -m cstd,mxvk --instructions 0 -r examples/mxvk/video-demo.c -- 0
 ```
 

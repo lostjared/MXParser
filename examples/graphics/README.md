@@ -47,7 +47,7 @@ It does not require SDL_image or SDL_ttf. `WITH_SDL3_DEMO` defaults to `OFF`.
 Run from the repository root so the sample image's relative path resolves:
 
 ```bash
-./build/graphics/ls-c --module graphics --run-program examples/graphics/demo.c
+./build/graphics/ls-c --run-program examples/graphics/demo.c
 ```
 
 The demo draws an image, colored shapes, points, and text. Use A/D or click to
@@ -55,7 +55,8 @@ move the blue rectangle. Escape or the window's close button ends the demo;
 it also exits after 600 frames (about ten seconds). The header's prototypes are
 automatically available to the program; no `#include` is needed.
 
-Use `--module cstd,graphics` when the program also calls `cstd` functions.
+The graphics examples declare `using graphics;`. Puzzle Drop also declares
+`using cstd;` for its standard-library calls.
 The same API works in a C++ host through
 `interpreter.import_module(library_path, "examples/graphics/graphics.ls-h")`,
 followed by the usual `load()` and `call()`.
@@ -108,7 +109,7 @@ the main thread, as required by [SDL's renderer API](https://wiki.libsdl.org/SDL
 You can also preload the full demo and call it interactively:
 
 ```bash
-./build/graphics/ls-c --module graphics --repl examples/graphics/demo.c
+./build/graphics/ls-c --repl examples/graphics/demo.c
 ```
 
 Enter `graphics_demo(600, 16)` at the prompt.

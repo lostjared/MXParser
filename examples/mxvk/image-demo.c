@@ -1,3 +1,6 @@
+using cstd;
+using mxvk;
+
 int image_demo_find_asset(char *path, unsigned long capacity,
                           const char *source, int directory_length, const char *asset) {
     int length = cstd_snprintf(path, capacity, "%.*sdata/%s", directory_length, source, asset);

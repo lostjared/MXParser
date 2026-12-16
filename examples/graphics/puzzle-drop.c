@@ -1,5 +1,5 @@
 
-using cstd; 
+using cstd;
 using graphics;
 
 // PuzzleDrop in ls-C. Load the cstd and graphics modules before running.

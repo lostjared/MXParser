@@ -1,5 +1,4 @@
 
-using cstd;
 using graphics;
 
 int graphics_demo(int frames, int pause) {
