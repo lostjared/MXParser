@@ -5,6 +5,8 @@
 #include <MXParser/interpreter.hpp>
 #include <MXParser/parser.hpp>
 #include <MXParser/semantic.hpp>
+#include <MXLex/scanner.hpp>
+#include <algorithm>
 #include <charconv>
 #include <cstdlib>
 #include <filesystem>
@@ -228,6 +230,43 @@ namespace {
         }
         return source;
     }
+
+    void read_source_modules(std::string &source, const char *command,
+                             std::vector<mx::ModulePaths> &modules) {
+        if (source.find("using") == std::string::npos)
+            return;
+        std::istringstream input(source);
+        mx::Scanner scanner(input);
+        auto tokens = scanner.lex();
+        auto offset = [&](const mx::Token &token) {
+            std::size_t start = 0;
+            for (std::size_t line = 1; line < token.get_line(); ++line)
+                start = source.find('\n', start) + 1;
+            return start + token.get_column() - 1;
+        };
+        for (auto token = tokens.begin(); token != tokens.end() &&
+             (*token).get_type() == mx::TOKEN_TYPE::IDENTIFIER && (*token).get_token() == "using"; ++token) {
+            const auto start = offset(*token);
+            if (++token == tokens.end() || (*token).get_type() != mx::TOKEN_TYPE::IDENTIFIER)
+                throw std::runtime_error("Expected a module name after using");
+            const auto name = (*token).get_token();
+            if (++token == tokens.end() || (*token).get_char_type() != mx::CHAR_TYPE::CHAR_SEMICOLON)
+                throw std::runtime_error("Expected ';' after using " + name);
+            const auto header = native_path(name + ".ls-h");
+            if (std::ranges::none_of(modules, [&](const auto &module) {
+                    const auto headers = module_headers(native_path(module.library));
+                    return std::ranges::find(headers, header) != headers.end();
+                })) {
+                const auto library = find_module_library(name, executable_path(command));
+                modules.push_back({utf8_path(library), find_module_imports(library)});
+            }
+            // Preserve source locations after consuming the directive.
+            const auto end = offset(*token) + 1;
+            for (auto i = start; i < end; ++i)
+                if (source[i] != '\r' && source[i] != '\n')
+                    source[i] = ' ';
+        }
+    }
 } // namespace
 
 #ifdef _WIN32
@@ -414,17 +453,15 @@ int main(int argc, char **argv) {
             return EXIT_FAILURE;
         }
         if (run_program) {
+            std::string source{std::istreambuf_iterator<char>(file), {}};
+            read_source_modules(source, argv[0], modules);
             mx::Interpreter interpreter(limits);
             for (const auto &module : modules)
                 interpreter.import_module(module.library, module.imports);
-            if (helper_filenames.empty()) {
-                interpreter.load(file);
-            } else {
-                auto source = read_helpers(helper_filenames);
-                source.append(std::istreambuf_iterator<char>(file), {});
-                std::istringstream combined(std::move(source));
-                interpreter.load(combined);
-            }
+            if (!helper_filenames.empty())
+                source.insert(0, read_helpers(helper_filenames));
+            std::istringstream input(std::move(source));
+            interpreter.load(input);
             program_arguments.insert(program_arguments.begin(), input_filename);
             auto result = interpreter.call_main(program_arguments);
             if (print_result) {

@@ -1,3 +1,6 @@
+using cstd;
+using mxvk;
+
 struct DarksideOptions {
     const char *asset_root;
     const char *model;
@@ -114,9 +117,35 @@ int darkside_loop(int beam, int prism) {
     return 0;
 }
 
+int darkside_default_root(char *root, unsigned long capacity, const char *argv0) {
+    long long slash = cstd_strrchr_index(argv0, '/');
+    long long backslash = cstd_strrchr_index(argv0, '\\');
+    long long directory_length = 1 + (slash > backslash ? slash : backslash);
+    if ((unsigned long long)directory_length >= capacity)
+        return 0;
+
+    int length = cstd_snprintf(root, capacity, "%.*sdarkside", (int)directory_length, argv0);
+    if (length < 0 || (unsigned long)length >= capacity)
+        return 0;
+    if (directory_length > 0) {
+        char font[4096];
+        length = cstd_snprintf(font, sizeof(font), "%s/data/font.ttf", root);
+        if (length >= 0 && (unsigned long)length < sizeof(font)) {
+            unsigned long long file = cstd_fopen(font, "rb");
+            if (file) {
+                cstd_fclose(file);
+                return 1;
+            }
+        }
+    }
+    // The standalone CMake target stages assets in its own working directory.
+    length = cstd_snprintf(root, capacity, "darkside");
+    return length >= 0 && (unsigned long)length < capacity;
+}
+
 int main(int argc, char **argv) {
     struct DarksideOptions options;
-    options.asset_root = "darkside";
+    options.asset_root = "";
     options.model = "";
     options.width = 1280;
     options.height = 720;
@@ -128,9 +157,18 @@ int main(int argc, char **argv) {
         return parsed < 0 ? 2 : 0;
     }
 
+    char default_root[4096];
+    const char *root = options.asset_root;
+    if (!root[0]) {
+        if (!darkside_default_root(default_root, sizeof(default_root), argc > 0 ? argv[0] : "")) {
+            cstd_puts("Darkside script path is too long to locate its assets.");
+            return 2;
+        }
+        root = default_root;
+    }
+
     char font[4096], beam_obj[4096], prism_obj[4096];
     char beam_vert[4096], beam_frag[4096], prism_vert[4096], prism_frag[4096], gradient[4096];
-    const char *root = options.asset_root;
     if (!darkside_asset(font, sizeof(font), root, "font.ttf") ||
         !darkside_asset(beam_obj, sizeof(beam_obj), root, "beam.obj") ||
         !darkside_asset(beam_vert, sizeof(beam_vert), root, "beam3d.vert.spv") ||

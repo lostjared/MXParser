@@ -135,6 +135,11 @@ Use `-p` or `--path` to select an asset root containing the `data` directory,
 `-i` or `--input` (or a positional path) to load a different OBJ or MXMOD,
 and `-f` or `--fullscreen` to start fullscreen.
 
+In the MasterX mXTerm, change to the installed `examples/mxvk` directory
+and enter `run("darkside.c");`. The script loads `cstd` and `mxvk` and looks
+for `darkside/data` beside its source, then in the process working directory.
+The standalone `ls-c` runner also reads the script's module directives.
+
 CUDA interop defaults to `-DWITH_CUDA=AUTO` and uses the CUDA toolkit and
 OpenCV when both are found. Use `-DCV=ON` for OpenCV camera and video input.
 Audio and recording default to `-DWITH_MIXER=AUTO` and
