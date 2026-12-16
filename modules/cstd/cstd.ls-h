@@ -94,6 +94,13 @@ __import__ int cstd_sprintf(char *buffer, const char *format, ...);
 __import__ int cstd_snprintf(char *buffer, unsigned long capacity, const char *format, ...);
 __import__ int cstd_sscanf(const char *text, const char *format, ...);
 
+// Directory listing and filename search
+__import__ long long cstd_dir_open(const char *path, const char *pattern);
+__import__ int cstd_dir_next(unsigned long long handle, int budget);
+__import__ int cstd_dir_type(unsigned long long handle, int entry);
+__import__ int cstd_dir_path(unsigned long long handle, int entry, char *buffer, int capacity);
+__import__ int cstd_dir_close(unsigned long long handle);
+
 // Files
 __import__ char *cstd_readfile(const char *path);
 __import__ int cstd_writefile(const char *path, const char *mode, const char *text);

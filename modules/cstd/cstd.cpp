@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <filesystem>
 #include <limits>
 #include <map>
 #include <memory>
@@ -15,6 +16,7 @@
 #include <utility>
 #include <vector>
 #include "stream.hpp"
+#include "../../source/native_path.hpp"
 
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include <pcre2.h>
@@ -58,6 +60,63 @@ namespace {
 
     using RegexCode = std::unique_ptr<pcre2_code, decltype(&pcre2_code_free)>;
     using RegexData = std::unique_ptr<pcre2_match_data, decltype(&pcre2_match_data_free)>;
+
+    namespace fs = std::filesystem;
+
+    struct DirectoryEntry {
+        std::u8string path;
+        int type;
+    };
+
+    struct DirectoryScan {
+        fs::path root;
+        fs::directory_iterator children;
+        fs::recursive_directory_iterator descendants;
+        RegexCode pattern{nullptr, pcre2_code_free};
+        RegexData match_data{nullptr, pcre2_match_data_free};
+        std::vector<DirectoryEntry> entries;
+        bool failed = false;
+
+        template <typename Iterator>
+        int next(Iterator &it, int budget) {
+            while (budget-- > 0) {
+                if (failed)
+                    return -1;
+                if (it == Iterator{})
+                    return 0;
+                const auto entry = *it;
+                std::error_code error;
+                it.increment(error);
+                failed = bool(error);
+
+                if (pattern) {
+                    const auto name = entry.path().filename().u8string();
+                    const auto matched = pcre2_match(pattern.get(), reinterpret_cast<PCRE2_SPTR>(name.data()),
+                                                     name.size(), 0, 0, match_data.get(), nullptr);
+                    if (matched == PCRE2_ERROR_NOMATCH)
+                        continue;
+                    if (matched < 0) {
+                        failed = true;
+                        return -1;
+                    }
+                }
+                error.clear();
+                const auto type = entry.status(error).type();
+                if (entries.size() == static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+                    failed = true;
+                    return -1;
+                }
+                entries.push_back({entry.path().generic_u8string(),
+                                   type == fs::file_type::directory ? 2 : (type == fs::file_type::regular ? 1 : 3)});
+                return static_cast<int>(entries.size());
+            }
+            return -2;
+        }
+    };
+
+    std::mutex directories_mutex;
+    std::map<Handle, DirectoryScan> directories;
+    Handle next_directory = 1;
 
     struct RegexMatch {
         RegexCode code{nullptr, pcre2_code_free};
@@ -307,6 +366,110 @@ CSTD_API int cstd_getchar(void) { return character_result(std::getchar()); }
 CSTD_API int cstd_putchar(int c) { return character_result(std::putchar(c)); }
 CSTD_API int cstd_puts(const char *text) { return character_result(std::puts(text)); }
 CSTD_API int cstd_flush_stdout(void) { return status_result(std::fflush(stdout)); }
+
+CSTD_API long long cstd_dir_open(const char *path, const char *pattern) {
+    if (!path || !*path || !pattern)
+        return 0;
+    try {
+        DirectoryScan scan;
+        std::error_code error;
+        scan.root = fs::canonical(mx::native_path(path), error);
+        if (error)
+            return 0;
+        scan.children = fs::directory_iterator(scan.root, error);
+        if (error)
+            return 0;
+        if (*pattern) {
+            int pattern_error;
+            PCRE2_SIZE offset;
+            scan.pattern.reset(pcre2_compile(reinterpret_cast<PCRE2_SPTR>(pattern), PCRE2_ZERO_TERMINATED,
+                                             0, &pattern_error, &offset, nullptr));
+            if (!scan.pattern)
+                return -1;
+            scan.match_data.reset(pcre2_match_data_create_from_pattern(scan.pattern.get(), nullptr));
+            if (!scan.match_data)
+                return 0;
+            scan.descendants = fs::recursive_directory_iterator(
+                scan.root, fs::directory_options::skip_permission_denied, error);
+            scan.children = {};
+        }
+        if (error)
+            return 0;
+        const std::lock_guard lock(directories_mutex);
+        if (!std::in_range<long long>(next_directory))
+            return 0;
+        const auto handle = next_directory++;
+        directories.emplace(handle, std::move(scan));
+        return static_cast<long long>(handle);
+    } catch (...) {
+        return 0;
+    }
+}
+
+CSTD_API int cstd_dir_next(Handle handle, int budget) {
+    try {
+        const std::lock_guard lock(directories_mutex);
+        auto it = directories.find(handle);
+        if (it == directories.end() || budget <= 0)
+            return -1;
+        auto &scan = it->second;
+        try {
+            return scan.pattern ? scan.next(scan.descendants, budget) : scan.next(scan.children, budget);
+        } catch (...) {
+            scan.failed = true;
+            return -1;
+        }
+    } catch (...) {
+        return -1;
+    }
+}
+
+CSTD_API int cstd_dir_type(Handle handle, int entry) {
+    try {
+        const std::lock_guard lock(directories_mutex);
+        const auto it = directories.find(handle);
+        if (it == directories.end() || entry <= 0 || static_cast<std::size_t>(entry) > it->second.entries.size())
+            return -1;
+        return it->second.entries[entry - 1].type;
+    } catch (...) {
+        return -1;
+    }
+}
+
+CSTD_API int cstd_dir_path(Handle handle, int entry, char *buffer, int capacity) {
+    if (capacity < 0 || (capacity > 0 && !buffer))
+        return -1;
+    try {
+        const std::lock_guard lock(directories_mutex);
+        const auto it = directories.find(handle);
+        if (it == directories.end() || entry < -1 || (entry > 0 && static_cast<std::size_t>(entry) > it->second.entries.size()))
+            return -1;
+        const auto &scan = it->second;
+        std::u8string root_path;
+        if (entry <= 0)
+            root_path = (entry == 0 ? scan.root : scan.root.parent_path()).generic_u8string();
+        const auto &path = entry <= 0 ? root_path : scan.entries[entry - 1].path;
+        if (!std::in_range<int>(path.size()))
+            return -1;
+        const auto size = static_cast<int>(path.size());
+        if (size < capacity) {
+            std::memcpy(buffer, path.data(), path.size());
+            buffer[size] = '\0';
+        }
+        return size;
+    } catch (...) {
+        return -1;
+    }
+}
+
+CSTD_API int cstd_dir_close(Handle handle) {
+    try {
+        const std::lock_guard lock(directories_mutex);
+        return directories.erase(handle) == 1 ? 0 : -1;
+    } catch (...) {
+        return -1;
+    }
+}
 
 CSTD_API Handle cstd_fopen(const char *path, const char *mode) {
     if (!valid_mode(mode))

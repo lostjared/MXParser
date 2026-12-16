@@ -298,6 +298,26 @@ if (reply)
 cstd_free(reply);
 ```
 
+## Directories
+
+`cstd_dir_open(path, pattern)` opens a read-only scan and returns a positive
+`long long` handle. An empty pattern lists the directory's immediate children.
+A nonempty PCRE2 expression searches the filenames of files and folders
+recursively, skips inaccessible descendants, and does not descend through
+directory symlinks. It returns `0` if the directory cannot be opened and `-1`
+if the pattern is invalid. Paths are UTF-8 and relative paths are resolved
+against the process working directory.
+
+| Function | Result |
+| --- | --- |
+| `cstd_dir_next(handle, budget)` | Scans up to `budget` entries and returns the next result's positive index, `0` at the end, `-2` to continue scanning, or `-1` on error. Pass a positive budget. |
+| `cstd_dir_type(handle, entry)` | `1` for a regular file, `2` for a directory, `3` for another kind of entry, or `-1` for an invalid handle or index. |
+| `cstd_dir_path(handle, entry, buffer, capacity)` | Returns the number of UTF-8 bytes excluding the terminator, or `-1` on error. Use `0` for the scan root, `-1` for its parent, or a positive result index. The path is absolute. With `0` capacity, this only reports the required size. If the string and terminator fit, the function copies them to the buffer. |
+| `cstd_dir_close(handle)` | Releases the scan and returns `0`, or returns `-1` for an invalid or closed handle. |
+
+Result indices start at `1` and remain valid until the handle closes.
+Entries appear in filesystem traversal order.
+
 ## Files
 
 Store a file handle in an `unsigned long long`. A failed open returns zero.

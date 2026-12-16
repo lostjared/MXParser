@@ -490,6 +490,34 @@ namespace mx {
             auto name = function.name.get_token();
             auto signature = analyzer.symbols().lookup(name)->type;
             const bool variadic = declarations[i] == DeclarationKind::VariadicFunction;
+            if (name == "cstd_dir_path" && !variadic) {
+                const auto number = Type::scalar_type(S::Int);
+                const auto handle = Type::scalar_type(S::UnsignedLongLong);
+                const auto buffer = Type::pointer(Type::scalar_type(S::Char));
+                if (signature->equals(*Type::function(number, {handle, number, buffer, number}))) {
+                    const auto path = reinterpret_cast<int (*)(unsigned long long, int, char *, int)>(module->symbol(name));
+                    imports.functions.push_back({name, signature, [module, path](const std::vector<NativeObject> &args) -> ExecutionValue {
+                        const auto directory = args[0].as<unsigned long long>();
+                        const int entry = args[1].as<int>();
+                        const int capacity = args[3].as<int>();
+                        if (capacity < 0)
+                            return int64_t(-1);
+                        const int length = path(directory, entry, nullptr, 0);
+                        if (length < 0 || length >= capacity)
+                            return int64_t(length);
+                        std::vector<char> bytes(static_cast<std::size_t>(length) + 1);
+                        const int written = path(directory, entry, bytes.data(), length + 1);
+                        if (written == length) {
+                            const auto &destination = args[2];
+                            destination.at(length);
+                            for (std::size_t i = 0; i < bytes.size(); ++i)
+                                destination.at(i).set(int64_t(bytes[i]));
+                        }
+                        return int64_t(written);
+                    }, CstdOperation::None, {}, {}, {}});
+                    continue;
+                }
+            }
             const auto operation = cstd_operation(name, signature, variadic);
             if (operation == CstdOperation::ConsoleEval) {
                 auto entry = reinterpret_cast<const InteractiveConsole *(*)()>(module->symbol("mxvk_interpreter_console"));
