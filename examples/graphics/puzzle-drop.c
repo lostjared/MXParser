@@ -1,6 +1,6 @@
 
+using cstd; 
 using graphics;
-using cstd;
 
 // PuzzleDrop in ls-C. Load the cstd and graphics modules before running.
 enum {

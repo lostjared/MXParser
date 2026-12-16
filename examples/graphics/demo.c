@@ -1,3 +1,7 @@
+
+using cstd;
+using graphics;
+
 int graphics_demo(int frames, int pause) {
     if (!gfx_open("ls-C SDL3 graphics demo", 640, 400))
         return 1;
