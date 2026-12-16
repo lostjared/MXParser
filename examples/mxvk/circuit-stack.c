@@ -442,7 +442,7 @@ int main(int argc, char **argv) {
     } else {
         cs_score_path[0] = 0;
     }
-    if (!mxvk_open("Circuit Stack", 1200, 760))
+    if (!mxvk_open("Circuit Stack", 1280, 720))
         return 2;
     int scene = cs_create_scene(shader);
     if (!scene || !mxvk_font_default(20)) {
