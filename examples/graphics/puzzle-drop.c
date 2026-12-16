@@ -1,3 +1,7 @@
+
+using graphics;
+using cstd;
+
 // PuzzleDrop in ls-C. Load the cstd and graphics modules before running.
 enum {
     PD_COLUMNS = 20, PD_ROWS = 22, PD_WILD = 10,
