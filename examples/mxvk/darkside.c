@@ -118,17 +118,28 @@ int darkside_loop(int beam, int prism) {
 }
 
 int darkside_default_root(char *root, unsigned long capacity, const char *argv0) {
+    char font[4096];
+    unsigned long long local_font = cstd_fopen("data/font.ttf", "rb");
+    if (local_font) {
+        cstd_fclose(local_font);
+        if (capacity < 2)
+            return 0;
+        root[0] = '.';
+        root[1] = '\0';
+        return 1;
+    }
     long long slash = cstd_strrchr_index(argv0, '/');
     long long backslash = cstd_strrchr_index(argv0, '\\');
     long long directory_length = 1 + (slash > backslash ? slash : backslash);
     if ((unsigned long long)directory_length >= capacity)
         return 0;
 
-    int length = cstd_snprintf(root, capacity, "%.*sdarkside", (int)directory_length, argv0);
+    int length = directory_length > 0
+        ? cstd_snprintf(root, capacity, "%.*s", (int)directory_length, argv0)
+        : cstd_snprintf(root, capacity, ".");
     if (length < 0 || (unsigned long)length >= capacity)
         return 0;
     if (directory_length > 0) {
-        char font[4096];
         length = cstd_snprintf(font, sizeof(font), "%s/data/font.ttf", root);
         if (length >= 0 && (unsigned long)length < sizeof(font)) {
             unsigned long long file = cstd_fopen(font, "rb");
@@ -136,6 +147,18 @@ int darkside_default_root(char *root, unsigned long capacity, const char *argv0)
                 cstd_fclose(file);
                 return 1;
             }
+        }
+    }
+    // Source checkouts and older SDKs keep Darkside assets in darkside/data.
+    length = cstd_snprintf(root, capacity, "%.*sdarkside", (int)directory_length, argv0);
+    if (length < 0 || (unsigned long)length >= capacity)
+        return 0;
+    length = cstd_snprintf(font, sizeof(font), "%s/data/font.ttf", root);
+    if (length >= 0 && (unsigned long)length < sizeof(font)) {
+        unsigned long long file = cstd_fopen(font, "rb");
+        if (file) {
+            cstd_fclose(file);
+            return 1;
         }
     }
     // The standalone CMake target stages assets in its own working directory.
